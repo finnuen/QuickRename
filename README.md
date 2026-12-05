@@ -8,6 +8,8 @@ Bulk-renames files on Android without a computer. Pick a folder, build one renam
 a prefix, a number, a word to drop, a find and replace — watch every new name in the list
 before anything happens, then rename them all in one go. Undo puts the whole batch back.
 
+![QuickRename on Android](docs/quickrename.png)
+
 ## What it does
 
 - **Prefix and suffix** around the name, with `{date}`, `{time}`, `{name}` and `{ext}`

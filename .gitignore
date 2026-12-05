@@ -1,0 +1,30 @@
+# Gradle and Android build output
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+*.hprof
+
+# Signing material: never in the repository
+keystore.properties
+keystore/
+*.jks
+*.keystore
+
+# Secrets
+.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+# JVM crash logs (a build that runs out of memory leaves these in the root)
+hs_err_pid*.log
+replay_pid*.log

@@ -1,0 +1,62 @@
+Direct download latest
+
+Android        :  https://github.com/finnuen/QuickRename/releases/latest/download/QuickRename.apk
+
+# QuickRename
+
+Bulk-renames files on Android without a computer. Pick a folder, build one rename recipe —
+a prefix, a number, a word to drop, a find and replace — watch every new name in the list
+before anything happens, then rename them all in one go. Undo puts the whole batch back.
+
+## What it does
+
+- **Prefix and suffix** around the name, with `{date}`, `{time}`, `{name}` and `{ext}`
+  tokens filled in per file.
+- **Numbering** with a chosen digit count, start, step, separator, and before or after
+  the name. Drag a row and the numbers follow the new order.
+- **Find and replace**, literally or as a regular expression, with an optional match-case
+  switch.
+- **Delete words** from every name, kept in a list you can reuse between folders.
+- **Clear the current name** and start from your own text.
+- **Clean up case and spaces** — UPPER, lower or Title Case; trim, tighten, underscore or
+  remove spaces.
+- **Include the format** when find, replace and word removal should reach the extension, so
+  `.zip` can become `.cbz`; leave it off and the extension is never touched.
+- **Select what you like** — tick files, or All. Sort once by name, date or size, or drag
+  rows into your own order.
+- **Undo** the last batch, including one interrupted by the app being closed.
+
+Nothing is renamed until the button at the bottom is pressed, and the button says how many
+files it will rename. A name that already exists, or that Android would refuse, is flagged
+in the list and skipped rather than guessed at.
+
+## How it works
+
+QuickRename asks Android for one folder through the system folder picker. It has no storage
+permission of its own: everything it can see and rename is inside the folder you picked.
+Renames go through the folder's own provider, and the name is read back afterwards, so what
+the list shows is what the files are called.
+
+A batch that includes a swap or a case-only change renames through a temporary name first,
+so two files can never be collapsed into one. A batch in progress is written to the app's
+settings before the first rename; if the app is killed half way, the next launch offers to
+put back what it got to.
+
+Requires Android 8.0 or newer.
+
+## Building
+
+The build needs JDK 21 and the Android SDK (compile SDK 36). From a clean clone:
+
+    build.bat --keep-version
+
+It runs the unit tests and writes `build\QuickRename_v<version>.apk`. Without
+`keystore.properties` the APK is debug-signed and named `-debug`, for testing only.
+`build.bat` with no arguments bumps the version before building.
+
+The rename rules are pure Kotlin in `app/src/main/java/com/finnuen/quickrename/rename/`
+and are covered by unit tests; `gradlew.bat test` runs them on their own.
+
+## Licence
+
+Apache License 2.0 — see `LICENSE`.

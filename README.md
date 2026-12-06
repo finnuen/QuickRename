@@ -24,8 +24,9 @@ before anything happens, then rename them all in one go. Undo puts the whole bat
   remove spaces.
 - **Include the format** when find, replace and word removal should reach the extension, so
   `.zip` can become `.cbz`; leave it off and the extension is never touched.
-- **Select what you like** — tick files, or All. Sort once by name, date or size, or drag
-  rows into your own order.
+- **Select what you like** — tick files one by one, long-press and slide to take a whole
+  range at once, or open *Select…* for all, none, or positions like `1-3, 7`. Sort once by
+  name, date or size, or drag rows into your own order.
 - **Undo** the last batch, including one interrupted by the app being closed.
 
 Nothing is renamed until the button at the bottom is pressed, and the button says how many

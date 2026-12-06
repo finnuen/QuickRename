@@ -28,10 +28,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -258,6 +263,92 @@ fun SkippedNamesDialog(rows: List<PlanRow>, onDismiss: () -> Unit) {
       }
     },
     confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+  )
+}
+
+@Composable
+fun SelectionDialog(
+  total: Int,
+  selectedCount: Int,
+  onAll: () -> Unit,
+  onNone: () -> Unit,
+  onRange: (Set<Int>) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var field by remember { mutableStateOf("") }
+  val positions = remember(field, total) { parsePositions(field, total) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Select") },
+    text = {
+      Column {
+        Text(
+          when (selectedCount) {
+            0 -> "Nothing is selected yet."
+            1 -> "1 of $total files selected."
+            else -> "$selectedCount of $total files selected."
+          },
+          style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(
+            onClick = {
+              onAll()
+              onDismiss()
+            },
+            modifier = Modifier.weight(1f),
+            enabled = total > 0,
+          ) {
+            Text("Select all" + if (total > 0) " ($total)" else "")
+          }
+          OutlinedButton(
+            onClick = {
+              onNone()
+              onDismiss()
+            },
+            modifier = Modifier.weight(1f),
+            enabled = selectedCount > 0,
+          ) {
+            Text("Deselect all")
+          }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+          "Or add a range of positions \u2014 1-3, 7.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          CompactField(
+            label = "Positions",
+            value = field,
+            modifier = Modifier.weight(1f),
+            placeholder = if (total > 0) "1-$total" else "No files",
+            onValueChange = { field = it },
+          )
+          Spacer(Modifier.width(8.dp))
+          Button(
+            onClick = {
+              onRange(positions)
+              onDismiss()
+            },
+            enabled = positions.isNotEmpty(),
+          ) {
+            Text(if (positions.isEmpty()) "Add" else "Add ${positions.size}")
+          }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+          "Positions count from the top of the list, and are added to what is already selected.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    },
+    confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
   )
 }
 

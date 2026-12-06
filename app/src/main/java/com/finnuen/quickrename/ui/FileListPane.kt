@@ -1,6 +1,8 @@
 package com.finnuen.quickrename.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,15 +29,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -46,12 +56,17 @@ import androidx.compose.ui.unit.sp
 import com.finnuen.quickrename.RenameViewModel
 import com.finnuen.quickrename.rename.PlanRow
 import com.finnuen.quickrename.rename.SortMode
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 @Composable
 fun FileListPane(
   vm: RenameViewModel,
   modifier: Modifier,
   onChooseFolder: () -> Unit,
+  onSelect: () -> Unit,
 ) {
   val rows = vm.rows
   val listState = rememberLazyListState()
@@ -62,6 +77,98 @@ fun FileListPane(
     onCommit = vm::reorderTo,
   )
   var sortOpen by remember { mutableStateOf(false) }
+
+  // Drag-select: a long press picks the row up and every row the finger passes over joins
+  // or leaves the selection as one contiguous range. The range is always rebuilt from the
+  // snapshot taken at the press, so sliding back restores the rows the finger has left.
+  val haptics = LocalHapticFeedback.current
+  val density = LocalDensity.current
+  var dragActive by remember { mutableStateOf(false) }
+  var pointerY by remember { mutableFloatStateOf(0f) }
+  var anchorIndex by remember { mutableIntStateOf(-1) }
+  var hoverIndex by remember { mutableIntStateOf(-1) }
+  var dragTarget by remember { mutableStateOf(true) }
+  var preDrag by remember { mutableStateOf<Set<String>>(emptySet()) }
+  var clickSuppressed by remember { mutableStateOf(false) }
+  var hasMoved by remember { mutableStateOf(false) }
+  val edgePx = with(density) { 56.dp.toPx() }
+  val maxScrollPx = with(density) { 18.dp.toPx() }
+  val handleGuardPx = with(density) { 40.dp.toPx() }
+
+  fun indexAt(y: Float): Int? {
+    val info = listState.layoutInfo
+    val visible = info.visibleItemsInfo
+    if (visible.isEmpty()) return null
+    val clamped = y.coerceIn(
+      info.viewportStartOffset.toFloat(),
+      (info.viewportEndOffset - 1).toFloat(),
+    )
+    visible.firstOrNull { clamped >= it.offset && clamped < it.offset + it.size }
+      ?.let { return it.index }
+    return visible.minByOrNull { abs(it.offset + it.size / 2f - clamped) }?.index
+  }
+
+  fun applyRange(hover: Int) {
+    val anchor = anchorIndex
+    if (anchor < 0) return
+    val next = preDrag.toMutableSet()
+    for (index in min(anchor, hover)..max(anchor, hover)) {
+      val id = vm.rows.getOrNull(index)?.file?.id ?: continue
+      if (dragTarget) next.add(id) else next.remove(id)
+    }
+    vm.setSelection(next)
+  }
+
+  fun beginDrag(index: Int) {
+    val id = vm.rows.getOrNull(index)?.file?.id ?: return
+    preDrag = vm.selected
+    anchorIndex = index
+    hoverIndex = index
+    dragTarget = id !in preDrag
+    vm.setSelection(if (dragTarget) preDrag + id else preDrag - id)
+    clickSuppressed = true
+    hasMoved = false
+    dragActive = true
+    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+  }
+
+  // The tap that ends a drag-select must not also toggle the row, so the row click stays
+  // muted briefly after the finger lifts.
+  LaunchedEffect(dragActive) {
+    if (!dragActive) {
+      delay(180)
+      clickSuppressed = false
+    }
+  }
+
+  // Holding the finger near an edge scrolls the list; the same pointer is re-hit-tested on
+  // every frame, so rows that arrive under it join the range without any further movement.
+  LaunchedEffect(dragActive) {
+    while (dragActive) {
+      if (hasMoved) {
+        val info = listState.layoutInfo
+        val top = info.viewportStartOffset.toFloat()
+        val bottom = info.viewportEndOffset.toFloat()
+        val y = pointerY
+        val delta = when {
+          y < top + edgePx ->
+            -(((top + edgePx - y) / edgePx).coerceIn(0f, 1f)) * maxScrollPx
+          y > bottom - edgePx ->
+            (((y - (bottom - edgePx)) / edgePx).coerceIn(0f, 1f)) * maxScrollPx
+          else -> 0f
+        }
+        if (delta != 0f) {
+          listState.scrollBy(delta)
+          val hit = indexAt(pointerY)
+          if (hit != null && hit != hoverIndex) {
+            hoverIndex = hit
+            applyRange(hit)
+          }
+        }
+      }
+      withFrameNanos { }
+    }
+  }
 
   Column(modifier.fillMaxWidth()) {
     Row(
@@ -80,13 +187,10 @@ fun FileListPane(
       Spacer(Modifier.weight(1f))
       if (rows.isNotEmpty()) {
         TextButton(
-          onClick = { if (vm.selected.size == rows.size) vm.clearSelection() else vm.selectAll() },
+          onClick = onSelect,
           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
-          Text(
-            if (vm.selected.size == rows.size) "None" else "All",
-            style = MaterialTheme.typography.labelMedium,
-          )
+          Text("Select\u2026", style = MaterialTheme.typography.labelMedium)
         }
         Box {
           TextButton(
@@ -117,11 +221,57 @@ fun FileListPane(
     if (rows.isEmpty()) {
       EmptyList(vm, onChooseFolder)
     } else {
-      LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+      LazyColumn(
+        state = listState,
+        // While a selection drag is running the list must not also scroll under the finger;
+        // our own auto-scroll handles the edges. The flag is what stops the scroll gesture
+        // from stealing the first move and cancelling the range.
+        userScrollEnabled = !dragActive,
+        modifier = Modifier
+          .fillMaxSize()
+          .pointerInput(Unit) {
+            detectDragGesturesAfterLongPress(
+              onDragStart = { offset ->
+                // The right-hand handle is for reordering; a press there must not start a
+                // selection drag as well.
+                if (offset.x <= size.width - handleGuardPx) {
+                  indexAt(offset.y)?.let { index ->
+                    pointerY = offset.y
+                    beginDrag(index)
+                  }
+                }
+              },
+              onDrag = { change, _ ->
+                if (dragActive) {
+                  change.consume()
+                  hasMoved = true
+                  pointerY = change.position.y
+                  val hit = indexAt(pointerY)
+                  if (hit != null && hit != hoverIndex) {
+                    hoverIndex = hit
+                    applyRange(hit)
+                  }
+                }
+              },
+              onDragEnd = {
+                dragActive = false
+                anchorIndex = -1
+                hoverIndex = -1
+              },
+              onDragCancel = {
+                dragActive = false
+                anchorIndex = -1
+                hoverIndex = -1
+              },
+            )
+          },
+      ) {
         itemsIndexed(reorderable.items, key = { _, row -> row.file.id }) { _, row ->
           FileRow(
             row = row,
-            onToggle = { vm.toggleSelected(row.file.id) },
+            onToggle = {
+              if (!clickSuppressed) vm.toggleSelected(row.file.id)
+            },
             rowModifier = reorderableRow(reorderable.drag, row.file.id),
             handleModifier = Modifier.dragHandle(reorderable.drag, row.file.id),
           )

@@ -68,6 +68,7 @@ fun RenameScreen(vm: RenameViewModel, onPickFolder: () -> Unit) {
   val snackbar = remember { SnackbarHostState() }
   var showFolders by remember { mutableStateOf(false) }
   var showSettings by remember { mutableStateOf(false) }
+  var showSelect by remember { mutableStateOf(false) }
   var showSkipped by remember { mutableStateOf(false) }
   var splitArea by remember { mutableIntStateOf(1) }
 
@@ -103,10 +104,10 @@ fun RenameScreen(vm: RenameViewModel, onPickFolder: () -> Unit) {
           .onSizeChanged { splitArea = it.height.coerceAtLeast(1) },
       ) {
         if (vm.toolsCollapsed) {
-          FileListPane(vm, Modifier.weight(1f), onPickFolder)
+          FileListPane(vm, Modifier.weight(1f), onPickFolder, onSelect = { showSelect = true })
           CollapsedToolsBar(onExpand = vm::toggleToolsCollapsed)
         } else {
-          FileListPane(vm, Modifier.weight(vm.splitRatio), onPickFolder)
+          FileListPane(vm, Modifier.weight(vm.splitRatio), onPickFolder, onSelect = { showSelect = true })
           DividerBar(
             onDrag = { delta -> vm.setSplit(vm.splitRatio + delta / splitArea.toFloat()) },
             onDragEnd = vm::commitSplit,
@@ -143,6 +144,25 @@ fun RenameScreen(vm: RenameViewModel, onPickFolder: () -> Unit) {
   }
   if (showSettings) {
     SettingsSheet(vm, onDismiss = { showSettings = false })
+  }
+  if (showSelect) {
+    SelectionDialog(
+      total = vm.rows.size,
+      selectedCount = vm.selected.size,
+      onAll = {
+        vm.selectAll()
+        showSelect = false
+      },
+      onNone = {
+        vm.clearSelection()
+        showSelect = false
+      },
+      onRange = { positions ->
+        vm.addSelectionAt(positions)
+        showSelect = false
+      },
+      onDismiss = { showSelect = false },
+    )
   }
   if (showSkipped) {
     SkippedNamesDialog(

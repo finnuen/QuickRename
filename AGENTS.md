@@ -20,8 +20,9 @@ Install and run: `adb install -r build\QuickRename_v<version>.apk`, then
 `adb shell am start -n com.finnuen.quickrename/.MainActivity`. No folder can be opened
 without the system picker, so a first-run check needs one tap on a folder.
 
-Tests alone: `gradlew.bat test`. The engine tests are plain JVM tests and cover the rename
-rules, conflict detection and the temporary-name planner; there is no device test.
+Tests alone: `gradlew.bat test`. The tests are plain JVM tests and cover the rename rules,
+conflict detection, the temporary-name planner and the positions parser used by the Select
+dialog; there is no device test.
 
 The unit tests run on desktop Java, which is more forgiving than the regex engine Android
 uses (ICU rejects an unescaped `}` that Java accepts). A change that touches a pattern is
@@ -51,7 +52,8 @@ emulator (or any JVM-heavy app) and rebuild. Do not raise `org.gradle.jvmargs` b
 | `data/RenameBatch.kt` | A batch as JSON (folder, items, finished flag) |
 | `RenameViewModel.kt` | Screen state, order/selection, rename and undo orchestration |
 | `ui/RenameScreen.kt` | Folder bar, split layout, divider, footer button and dialogs |
-| `ui/FileListPane.kt` | Preview rows, sort menu, drag handle; `ui/DragReorder.kt` is the drag |
+| `ui/FileListPane.kt` | Current/new rows, drag-select, sort menu, drag handle; `ui/DragReorder.kt` is the drag |
+| `ui/SelectionRange.kt` | The positions parser behind the Select dialog (`1-3, 7`) |
 | `ui/Theme.kt` | Light teal, dark Night Owl (OpenChamber palette), status-bar icons |
 | `ui/RecipePanel.kt` | The tools pane: compact rows, dropdowns for find/words/advanced |
 | `ui/Components.kt` | Shared small widgets: compact fields, number steppers, chips, icon actions |
@@ -72,6 +74,16 @@ emulator (or any JVM-heavy app) and rebuild. Do not raise `org.gradle.jvmargs` b
 - **Numbering follows the visible list order, not the file system.** `order` in the view
   model is the authority; `RenamePlanner` numbers only selected rows, in that order, so
   unselecting a file renumbers without gaps.
+- **Drag-select is one contiguous range rebuilt from a snapshot.** Long-press starts it and
+  toggles the anchor; every move recomputes `anchor..hover` from `preDrag`, so sliding back
+  restores the rows the finger has left. `userScrollEnabled = !dragActive` is what stops the
+  list's own scroll from stealing the first move — the auto-scroll loop scrolls
+  programmatically instead. A press in the last 40dp (the reorder handle) must not start a
+  selection drag, and the tap that ends a drag is suppressed for 180ms so it cannot toggle
+  the anchor twice.
+- **The Select dialog only adds.** Select all and Deselect all are the only whole-list
+  actions; a positions range is added to what is already selected and never removes
+  anything, matching Lemon MTL.
 - **A row with a problem is never renamed.** `PlanRow.active` is the only thing the rename
   button counts, and it requires selected, no problem, not unchanged. The reason is shown by
   a 3dp red edge on the row alone — the text keeps its normal colours — and the footer counts
@@ -135,6 +147,9 @@ Separator does not), Find and replace, Words to remove and Advanced
 (`Expander` in `RecipePanel.kt`). A new section should follow that shape: a `titleSmall`
 header with a one-line summary of its state while closed, and its fields only while open. Do
 not put an always-visible card back in; that is what made the pane scroll.
+
+The list header carries the selected count, *Select…* (all/none/positions), the sort menu and
+refresh; per row, a tap toggles and a long-press starts a drag range.
 
 ## Marked ground
 

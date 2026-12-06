@@ -240,6 +240,21 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
     selected = emptySet()
   }
 
+  /** Replaces the selection outright; the drag-select gesture commits each range this way. */
+  fun setSelection(ids: Set<String>) {
+    selected = ids
+  }
+
+  /**
+   * Adds the 1-based positions in [positions] (the order shown in the list) to the selection.
+   * Only ever adds, so a hand-made selection survives a range, exactly like the Select dialog.
+   */
+  fun addSelectionAt(positions: Set<Int>) {
+    if (positions.isEmpty()) return
+    val ids = positions.mapNotNull { rows.getOrNull(it - 1)?.file?.id }
+    selected = selected + ids
+  }
+
   private fun sortedIds(list: List<PlanFile>, mode: SortMode): List<String> = when (mode) {
     SortMode.NAME_ASC -> list.sortedWith { a, b -> FileName.naturalCompare(a.fullName, b.fullName) }
     SortMode.NAME_DESC -> list.sortedWith { a, b -> FileName.naturalCompare(b.fullName, a.fullName) }

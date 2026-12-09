@@ -5,7 +5,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-data class NameSource(val fullName: String, val lastModified: Long)
+data class NameSource(
+  val fullName: String,
+  val lastModified: Long,
+  /** A folder has no extension: the whole name is the body, and "Include the format" is moot. */
+  val isDirectory: Boolean = false,
+)
 
 data class NameResult(val name: String, val problem: String? = null)
 
@@ -29,11 +34,18 @@ object RenameEngine {
   private val TOKEN = Regex("\\{(date|time|name|ext)\\}", RegexOption.IGNORE_CASE)
 
   fun buildName(recipe: RenameRecipe, source: NameSource, index: Int?): NameResult {
-    val original = FileName.split(source.fullName)
+    // A folder has no extension, so its whole name is the body and the format rules do not
+    // apply; a dot inside a folder name is just part of the name.
+    val offersFormat = recipe.showFormat && !source.isDirectory
+    val original = if (source.isDirectory) {
+      FileName.Parts(source.fullName, "")
+    } else {
+      FileName.split(source.fullName)
+    }
 
     // The format switch widens what the text edits see, not what the recipe renames: with
     // it on, a replacement can rewrite ".jpg" into ".png" and the result is split again.
-    var edited = if (recipe.showFormat) source.fullName else original.base
+    var edited = if (offersFormat) source.fullName else original.base
 
     if (recipe.find.isNotEmpty()) {
       edited = try {
@@ -49,7 +61,7 @@ object RenameEngine {
       else edited.replace(word, "", ignoreCase = true)
     }
 
-    val parts = if (recipe.showFormat) FileName.split(edited) else FileName.Parts(edited, original.ext)
+    val parts = if (offersFormat) FileName.split(edited) else FileName.Parts(edited, original.ext)
 
     var text = if (recipe.clearName) "" else parts.base
     text = applyCase(text, recipe.caseMode)

@@ -324,11 +324,6 @@ fun RecipePanel(vm: RenameViewModel, modifier: Modifier = Modifier) {
       }
       Spacer(Modifier.height(10.dp))
       CompactSwitchRow(
-        label = "Include subfolders",
-        checked = vm.includeSubfolders,
-        onChange = vm::updateIncludeSubfolders,
-      )
-      CompactSwitchRow(
         label = "Show hidden files",
         checked = vm.showHidden,
         note = "Names starting with a dot are included.",

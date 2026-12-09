@@ -32,6 +32,11 @@ import kotlinx.coroutines.withContext
 
 data class BatchOutcome(val renamed: Int, val failures: List<ItemFailure>, val undone: Boolean = false)
 
+/** A selection is one kind only: files or folders, never a mix. */
+enum class SelectionKind { NONE, FILES, FOLDERS }
+
+private data class NavEntry(val directoryId: String, val name: String)
+
 /**
  * All screen state, in one place. The screen composes from these fields; the rename rules
  * themselves live in `rename/` and are pure, so this class only connects storage, settings
@@ -71,8 +76,14 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
   var sortMode by mutableStateOf(SortMode.NAME_ASC)
     private set
 
-  var includeSubfolders by mutableStateOf(false)
+  /** The folder whose entries are listed; the picked folder starts as the workspace root. */
+  var currentDirId by mutableStateOf<String?>(null)
     private set
+  var currentDirName by mutableStateOf("")
+    private set
+  private var pathStack by mutableStateOf<List<NavEntry>>(emptyList())
+
+  val canGoUp: Boolean get() = pathStack.isNotEmpty()
 
   var showHidden by mutableStateOf(false)
     private set
@@ -119,8 +130,17 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
     rows.count { it.selected && it.problem != null && !it.unchanged }
   }
 
+  val selectionKind: SelectionKind by derivedStateOf {
+    val chosen = rows.filter { it.file.id in selected }
+    when {
+      chosen.isEmpty() -> SelectionKind.NONE
+      chosen.any { it.file.isDirectory } -> SelectionKind.FOLDERS
+      else -> SelectionKind.FILES
+    }
+  }
+
   init {
-    folder?.let { refresh(selectAll = true) }
+    folder?.let { openFolder(it) }
     maybeCheckUpdates()
   }
 
@@ -140,13 +160,44 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
     prefs.addRecent(ref)
     recentFolders = prefs.recentFolders
     sortMode = SortMode.NAME_ASC
-    refresh(selectAll = true)
+    currentDirId = folders.rootId(Uri.parse(ref.uri))
+    currentDirName = ref.name
+    pathStack = emptyList()
+    selected = emptySet()
+    order = emptyList()
+    refresh(selectAll = false)
+  }
+
+  /** Opens a subfolder: the list becomes its contents, and the selection starts empty. */
+  fun enterFolder(row: PlanFile) {
+    if (!row.isDirectory) return
+    val parent = currentDirId ?: return
+    val id = folders.documentId(Uri.parse(row.id)) ?: return
+    pathStack = pathStack + NavEntry(parent, currentDirName)
+    currentDirId = id
+    currentDirName = row.fullName
+    selected = emptySet()
+    order = emptyList()
+    refresh(selectAll = false)
+  }
+
+  fun goUp() {
+    val previous = pathStack.lastOrNull() ?: return
+    pathStack = pathStack.dropLast(1)
+    currentDirId = previous.directoryId
+    currentDirName = previous.name
+    selected = emptySet()
+    order = emptyList()
+    refresh(selectAll = false)
   }
 
   fun refreshFolder() = refresh(selectAll = false)
 
   fun clearList() {
     folder = null
+    currentDirId = null
+    currentDirName = ""
+    pathStack = emptyList()
     files = emptyList()
     order = emptyList()
     selected = emptySet()
@@ -160,11 +211,12 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
 
   private fun refresh(selectAll: Boolean) {
     val ref = folder ?: return
+    val directory = currentDirId ?: return
     viewModelScope.launch {
       loading = true
       val result = runCatching {
         withContext(Dispatchers.IO) {
-          folders.list(Uri.parse(ref.uri), includeSubfolders, showHidden)
+          folders.list(Uri.parse(ref.uri), directory, showHidden)
         }
       }
       loading = false
@@ -179,24 +231,20 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
           else -> sortedIds(list, sortMode)
         }
         selected = if (selectAll) ids else selected intersect ids
-        if (list.isEmpty()) message = "That folder has no files to rename"
       }.onFailure { error ->
-        AppLog.record(getApplication(), "Could not read ${ref.uri}", error)
+        AppLog.record(getApplication(), "Could not read ${ref.uri}/$directory", error)
         message = error.message ?: "Could not read that folder"
         if (error is SecurityException) {
           folder = null
+          currentDirId = null
+          currentDirName = ""
+          pathStack = emptyList()
           prefs.lastFolder = null
           prefs.removeRecent(ref.uri)
           recentFolders = prefs.recentFolders
         }
       }
     }
-  }
-
-  fun updateIncludeSubfolders(value: Boolean) {
-    if (includeSubfolders == value) return
-    includeSubfolders = value
-    refresh(selectAll = true)
   }
 
   fun updateShowHidden(value: Boolean) {
@@ -229,11 +277,20 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun toggleSelected(id: String) {
-    selected = if (id in selected) selected - id else selected + id
+    val row = rows.firstOrNull { it.file.id == id } ?: return
+    val kind = if (row.file.isDirectory) SelectionKind.FOLDERS else SelectionKind.FILES
+    if (id in selected) {
+      selected = selected - id
+      return
+    }
+    if (selectionKind != SelectionKind.NONE && selectionKind != kind) return
+    selected = selected + id
   }
 
+  /** Selects every file in the open folder. A folder selection blocks it, by design. */
   fun selectAll() {
-    selected = files.map { it.id }.toSet()
+    if (selectionKind == SelectionKind.FOLDERS) return
+    selected = rows.filter { !it.file.isDirectory }.map { it.file.id }.toSet()
   }
 
   fun clearSelection() {
@@ -246,22 +303,43 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   /**
-   * Adds the 1-based positions in [positions] (the order shown in the list) to the selection.
-   * Only ever adds, so a hand-made selection survives a range, exactly like the Select dialog.
+   * Adds the 1-based positions in [positions] among the *files* of this folder. Only ever
+   * adds, so a hand-made selection survives a range, exactly like the Select dialog.
    */
   fun addSelectionAt(positions: Set<Int>) {
-    if (positions.isEmpty()) return
-    val ids = positions.mapNotNull { rows.getOrNull(it - 1)?.file?.id }
+    if (positions.isEmpty() || selectionKind == SelectionKind.FOLDERS) return
+    val fileRows = rows.filter { !it.file.isDirectory }
+    val ids = positions.mapNotNull { fileRows.getOrNull(it - 1)?.file?.id }
     selected = selected + ids
   }
 
   private fun sortedIds(list: List<PlanFile>, mode: SortMode): List<String> = when (mode) {
-    SortMode.NAME_ASC -> list.sortedWith { a, b -> FileName.naturalCompare(a.fullName, b.fullName) }
-    SortMode.NAME_DESC -> list.sortedWith { a, b -> FileName.naturalCompare(b.fullName, a.fullName) }
-    SortMode.DATE_ASC -> list.sortedWith(compareBy({ it.lastModified }, { it.fullName }))
-    SortMode.DATE_DESC -> list.sortedWith(compareByDescending<PlanFile> { it.lastModified }.thenBy { it.fullName })
-    SortMode.SIZE_ASC -> list.sortedWith(compareBy({ it.size }, { it.fullName }))
-    SortMode.SIZE_DESC -> list.sortedWith(compareByDescending<PlanFile> { it.size }.thenBy { it.fullName })
+    SortMode.NAME_ASC -> list.sortedWith { a, b ->
+      if (a.isDirectory != b.isDirectory) {
+        if (a.isDirectory) -1 else 1
+      } else {
+        FileName.naturalCompare(a.fullName, b.fullName)
+      }
+    }
+    SortMode.NAME_DESC -> list.sortedWith { a, b ->
+      if (a.isDirectory != b.isDirectory) {
+        if (a.isDirectory) -1 else 1
+      } else {
+        FileName.naturalCompare(b.fullName, a.fullName)
+      }
+    }
+    SortMode.DATE_ASC -> list.sortedWith(
+      compareByDescending<PlanFile> { it.isDirectory }.thenBy { it.lastModified }.thenBy { it.fullName },
+    )
+    SortMode.DATE_DESC -> list.sortedWith(
+      compareByDescending<PlanFile> { it.isDirectory }.thenByDescending { it.lastModified }.thenBy { it.fullName },
+    )
+    SortMode.SIZE_ASC -> list.sortedWith(
+      compareByDescending<PlanFile> { it.isDirectory }.thenBy { it.size }.thenBy { it.fullName },
+    )
+    SortMode.SIZE_DESC -> list.sortedWith(
+      compareByDescending<PlanFile> { it.isDirectory }.thenByDescending { it.size }.thenBy { it.fullName },
+    )
     SortMode.MANUAL -> list
   }.map { it.id }
 
@@ -365,7 +443,7 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
         lastBatch = finished
       }
       outcome = BatchOutcome(result.items.size, result.failures)
-      refresh(selectAll = true)
+      refresh(selectAll = false)
     }
   }
 

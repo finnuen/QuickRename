@@ -2,13 +2,15 @@ package com.finnuen.quickrename.rename
 
 import java.util.Locale
 
-/** One file as the list sees it; `id` is the provider's document id, stable across a rename. */
+/** One file or folder as the list sees it; `id` is the provider's document id, stable across a rename. */
 data class PlanFile(
   val id: String,
   val parentId: String,
   val fullName: String,
   val size: Long = 0,
   val lastModified: Long = 0,
+  /** Folders can be renamed too; the engine treats the whole name as the base. */
+  val isDirectory: Boolean = false,
 )
 
 /**
@@ -45,7 +47,7 @@ object RenamePlanner {
       val index = indexById[file.id]
       val built = RenameEngine.buildName(
         recipe,
-        NameSource(file.fullName, file.lastModified),
+        NameSource(file.fullName, file.lastModified, file.isDirectory),
         index,
       )
       PlanRow(

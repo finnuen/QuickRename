@@ -84,4 +84,24 @@ class RenamePlannerTest {
     assertNotNull(rows[0].problem)
     assertFalse(rows[0].active)
   }
+
+  @Test
+  fun aFolderAndAFileCompeteForTheSameTarget() {
+    val folder = PlanFile(
+      id = "p/afolder",
+      parentId = "p",
+      fullName = "afolder",
+      isDirectory = true,
+    )
+    val holder = PlanFile(id = "p/x_afolder", parentId = "p", fullName = "x_afolder")
+    val files = listOf(folder, holder)
+
+    val alone = RenamePlanner.plan(RenameRecipe(prefix = "x_"), files, setOf(folder.id))
+    assertEquals("Already in this folder: x_afolder", alone[0].problem)
+
+    val both = RenamePlanner.plan(RenameRecipe(prefix = "x_"), files, all(files))
+    assertNull(both[0].problem)
+    assertEquals("x_afolder", both[0].target)
+    assertEquals("x_x_afolder", both[1].target)
+  }
 }

@@ -1,9 +1,10 @@
 # QuickRename — notes for the next change
 
-A bulk file renamer for Android. One recipe (prefix, suffix, numbering, find/replace,
-words to delete, case and space cleanup) is applied to the files the user ticks in a folder
-they picked, with every new name previewed first and the whole batch undoable. It has no
-storage permission; the system folder picker's grant is the app's only reach.
+A bulk renamer for Android files and folders. One recipe (prefix, suffix, numbering,
+find/replace, words to delete, case and space cleanup) is applied to the entries the user
+ticks in a folder they picked, with every new name previewed first and the whole batch
+undoable. It has no storage permission; the system folder picker's grant is the app's only
+reach.
 
 ## Build and run
 
@@ -20,16 +21,17 @@ Install and run: `adb install -r build\QuickRename_v<version>.apk`, then
 `adb shell am start -n com.finnuen.quickrename/.MainActivity`. No folder can be opened
 without the system picker, so a first-run check needs one tap on a folder.
 
-Tests alone: `gradlew.bat test`. The tests are plain JVM tests and cover the rename rules,
-conflict detection, the temporary-name planner and the positions parser used by the Select
-dialog; there is no device test.
+Tests alone: `gradlew.bat test`. The tests are plain JVM tests and cover the rename rules
+(including folder names, which have no extension), conflict detection, the temporary-name
+planner and the positions parser used by the Select dialog; there is no device test.
 
 The unit tests run on desktop Java, which is more forgiving than the regex engine Android
 uses (ICU rejects an unescaped `}` that Java accepts). A change that touches a pattern is
 worth one launch on a device or emulator before it is called done.
 
-Build inputs: JDK 21 at `%LOCALAPPDATA%\Programs\jdk21` and the SDK at `E:\Android\Sdk`
-are the defaults `build.bat` uses when `JAVA_HOME` / `ANDROID_HOME` are unset.
+Build inputs: JDK 21 at `%LOCALAPPDATA%\Programs\jdk21` and the Android SDK. The build
+prefers `E:\Android\Sdk` when it exists and falls back to `%LOCALAPPDATA%\Android\Sdk`;
+`JAVA_HOME` / `ANDROID_HOME` override both.
 
 The Gradle heap is deliberately 1536 MB. On this machine a build that runs while the emulator
 is up can fail with "Failed to reserve memory for new overflow mark stack" and a test worker
@@ -42,17 +44,17 @@ emulator (or any JVM-heavy app) and rebuild. Do not raise `org.gradle.jvmargs` b
 | --- | --- |
 | `app/src/main/java/com/finnuen/quickrename/rename/` | The rename rules, pure Kotlin, no Android imports |
 | `rename/RenameRecipe.kt` | Every field of a recipe, and `Numbering` |
-| `rename/RenameEngine.kt` | `buildName`: one file name in, the new name and a problem out |
+| `rename/RenameEngine.kt` | `buildName`: one name in, the new name and a problem out; folders have no extension |
 | `rename/RenamePlanner.kt` | Applies the engine to the list, numbers only the selected, finds conflicts |
 | `rename/TempPlanner.kt` | Which renames need a temporary name (swaps, chains, case-only) |
 | `rename/FileName.kt` | Split name/extension, natural order, what makes a name unusable |
-| `storage/FolderAccess.kt` | SAF listing and `renameDocument`; re-reads the name it actually got |
+| `storage/FolderAccess.kt` | One-level listing of files and subfolders, and `renameDocument`; reads the name back |
 | `storage/BatchRunner.kt` | Runs a batch, two-phase where needed, and builds the reverse batch |
 | `data/Prefs.kt` | Every persisted setting: recipe, saved words, recent folders, split, batches |
 | `data/RenameBatch.kt` | A batch as JSON (folder, items, finished flag) |
 | `RenameViewModel.kt` | Screen state, order/selection, rename and undo orchestration |
 | `ui/RenameScreen.kt` | Folder bar, split layout, divider, footer button and dialogs |
-| `ui/FileListPane.kt` | Current/new rows, drag-select, sort menu, drag handle; `ui/DragReorder.kt` is the drag |
+| `ui/FileListPane.kt` | Files and folders, folder open/back, drag-select, sort menu, drag handle; `ui/DragReorder.kt` is the drag |
 | `ui/SelectionRange.kt` | The positions parser behind the Select dialog (`1-3, 7`) |
 | `ui/Theme.kt` | Light teal, dark Night Owl (OpenChamber palette), status-bar icons |
 | `ui/RecipePanel.kt` | The tools pane: compact rows, dropdowns for find/words/advanced |
@@ -70,35 +72,47 @@ emulator (or any JVM-heavy app) and rebuild. Do not raise `org.gradle.jvmargs` b
   it.** Off, find/replace and word removal see the base alone. On, they see the whole name,
   so `.zip` can become `.cbz` (or a deleted word can remove the extension); the edited result
   is split again and clear/prefix/suffix/numbering still act on the base. Clearing a name on
-  its own can never drop the extension.
+  its own can never drop the extension. A folder has no extension: `NameSource.isDirectory`
+  makes the whole name the base, so dots in a folder name are ordinary characters and
+  "Include the format" is moot.
+- **The picked folder is the workspace; folders are opened, not recursed into.** The top bar
+  shows the current folder; tapping a folder row opens it, and the back arrow pops a stack of
+  visited directories (no parent lookups — they fail on opaque providers). The picked root
+  itself is not in the list: to rename it, pick its parent. Navigation clears the selection.
+- **A selection is one kind: files or folders, never both.** `SelectionKind` gates the
+  checkbox and row tap of the other kind; folder checkboxes select the folder alone, never
+  its contents. *Select all* and the positions range apply to files only; folder selection is
+  one checkbox at a time. Folders sort before files within every sort mode.
 - **Numbering follows the visible list order, not the file system.** `order` in the view
   model is the authority; `RenamePlanner` numbers only selected rows, in that order, so
-  unselecting a file renumbers without gaps.
+  unselecting an entry renumbers without gaps.
 - **Drag-select is one contiguous range rebuilt from a snapshot.** Long-press starts it and
   toggles the anchor; every move recomputes `anchor..hover` from `preDrag`, so sliding back
-  restores the rows the finger has left. `userScrollEnabled = !dragActive` is what stops the
-  list's own scroll from stealing the first move — the auto-scroll loop scrolls
+  restores the rows the finger has left. Only rows of the anchor's kind change, so a drag
+  started on a folder never collects the files it passes. `userScrollEnabled = !dragActive` is
+  what stops the list's own scroll from stealing the first move — the auto-scroll loop scrolls
   programmatically instead. A press in the last 40dp (the reorder handle) must not start a
   selection drag, and the tap that ends a drag is suppressed for 180ms so it cannot toggle
   the anchor twice.
-- **The Select dialog only adds.** Select all and Deselect all are the only whole-list
-  actions; a positions range is added to what is already selected and never removes
-  anything, matching Lemon MTL.
+- **The Select dialog only adds.** *Select all files* and *Deselect all* are the whole-list
+  actions; a positions range is added to the file selection and never removes anything,
+  matching Lemon MTL. Folder rows are ticked one by one and the dialog disables the file
+  actions while a folder is selected.
 - **A row with a problem is never renamed.** `PlanRow.active` is the only thing the rename
   button counts, and it requires selected, no problem, not unchanged. The reason is shown by
   a 3dp red edge on the row alone — the text keeps its normal colours — and the footer counts
-  how many were skipped; tapping that line opens `SkippedNamesDialog` with the files and
+  how many were skipped; tapping that line opens `SkippedNamesDialog` with the entries and
   reasons. Do not colour the names red or add the reason text back as a third line.
 - **A swap or a case-only rename goes through a temporary name.** `TempPlanner` decides;
-  `BatchRunner` moves to `~qrtmp…` first. Removing that loses one of the two files.
+  `BatchRunner` moves to `~qrtmp…` first. Removing that loses one of the two entries.
 - **The batch is written to settings before the first rename** (finished = false), and the
-  next launch offers Undo for it. Undo finds each file by its recorded name in its recorded
+  next launch offers Undo for it. Undo finds each entry by its recorded name in its recorded
   folder (`BatchRunner.undo` with `FolderAccess.children`), never by a stored document URI:
-  the URI changes when the file is renamed, so a batch interrupted half way could not be
-  reversed otherwise. Each folder is read once for the whole batch, not once per file, so a
-  folder with a thousand files still undoes in seconds. It reverses only files still carrying
-  the name the batch gave them, and reads the real name back after each rename because some
-  providers dedupe silently.
+  the URI changes when the entry is renamed, so a batch interrupted half way could not be
+  reversed otherwise. Each folder is read once for the whole batch, not once per entry, so a
+  folder with a thousand entries still undoes in seconds. It reverses only entries still
+  carrying the name the batch gave them, and reads the real name back after each rename
+  because some providers dedupe silently.
 - **No storage permission is ever added.** Listing and renaming go through the tree URI the
   picker returned, kept with `takePersistableUriPermission`.
 - **The picker must stay a folder picker.** Renaming a document changes its URI, and a
@@ -148,8 +162,9 @@ Separator does not), Find and replace, Words to remove and Advanced
 header with a one-line summary of its state while closed, and its fields only while open. Do
 not put an always-visible card back in; that is what made the pane scroll.
 
-The list header carries the selected count, *Select…* (all/none/positions), the sort menu and
-refresh; per row, a tap toggles and a long-press starts a drag range.
+The list header carries the selected count, *Select…* (all files/none/file positions), the
+sort menu and refresh; a tap on a file toggles it, a tap on a folder opens it, a folder's
+checkbox selects it, and a long-press starts a drag range of the same kind.
 
 ## Marked ground
 

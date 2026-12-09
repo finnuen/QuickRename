@@ -12,7 +12,8 @@ class RenameEngineTest {
     file: String = "photo.jpg",
     index: Int? = null,
     millis: Long = 0L,
-  ): NameResult = RenameEngine.buildName(recipe, NameSource(file, millis), index)
+    directory: Boolean = false,
+  ): NameResult = RenameEngine.buildName(recipe, NameSource(file, millis, directory), index)
 
   @Test
   fun theDefaultRecipeChangesNothing() {
@@ -164,5 +165,33 @@ class RenameEngineTest {
     assertEquals("1", Numbering(digits = 0).format(0))
     assertEquals("000001", Numbering(digits = 99).format(0))
     assertEquals(1, Numbering().digits)
+  }
+
+  @Test
+  fun aFolderKeepsItsWholeNameIncludingDots() {
+    val result = build(RenameRecipe(prefix = "X_"), file = "My.Folder", directory = true)
+    assertEquals("X_My.Folder", result.name)
+    assertNull(result.problem)
+  }
+
+  @Test
+  fun aFolderHasNoFormatToKeep() {
+    val cleared = build(
+      RenameRecipe(
+        clearName = true,
+        numbering = Numbering(enabled = true, digits = 2),
+      ),
+      file = "Archive.v2",
+      index = 0,
+      directory = true,
+    )
+    assertEquals("01", cleared.name)
+
+    val replaced = build(
+      RenameRecipe(find = ".", replace = "_"),
+      file = "My.Folder",
+      directory = true,
+    )
+    assertEquals("My_Folder", replaced.name)
   }
 }

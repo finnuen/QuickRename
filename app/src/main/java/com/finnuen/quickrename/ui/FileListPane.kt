@@ -2,6 +2,7 @@ package com.finnuen.quickrename.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +19,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -54,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.finnuen.quickrename.RenameViewModel
+import com.finnuen.quickrename.SelectionKind
+import com.finnuen.quickrename.rename.PlanFile
 import com.finnuen.quickrename.rename.PlanRow
 import com.finnuen.quickrename.rename.SortMode
 import kotlinx.coroutines.delay
@@ -67,6 +72,7 @@ fun FileListPane(
   modifier: Modifier,
   onChooseFolder: () -> Unit,
   onSelect: () -> Unit,
+  onOpen: (PlanFile) -> Unit,
 ) {
   val rows = vm.rows
   val listState = rememberLazyListState()
@@ -88,6 +94,7 @@ fun FileListPane(
   var anchorIndex by remember { mutableIntStateOf(-1) }
   var hoverIndex by remember { mutableIntStateOf(-1) }
   var dragTarget by remember { mutableStateOf(true) }
+  var dragFolder by remember { mutableStateOf(false) }
   var preDrag by remember { mutableStateOf<Set<String>>(emptySet()) }
   var clickSuppressed by remember { mutableStateOf(false) }
   var hasMoved by remember { mutableStateOf(false) }
@@ -113,19 +120,24 @@ fun FileListPane(
     if (anchor < 0) return
     val next = preDrag.toMutableSet()
     for (index in min(anchor, hover)..max(anchor, hover)) {
-      val id = vm.rows.getOrNull(index)?.file?.id ?: continue
-      if (dragTarget) next.add(id) else next.remove(id)
+      val file = vm.rows.getOrNull(index)?.file ?: continue
+      // One kind only: a drag started on a folder never collects the files in between.
+      if (file.isDirectory != dragFolder) continue
+      if (dragTarget) next.add(file.id) else next.remove(file.id)
     }
     vm.setSelection(next)
   }
 
   fun beginDrag(index: Int) {
-    val id = vm.rows.getOrNull(index)?.file?.id ?: return
+    val file = vm.rows.getOrNull(index)?.file ?: return
+    val kind = if (file.isDirectory) SelectionKind.FOLDERS else SelectionKind.FILES
+    if (vm.selectionKind != SelectionKind.NONE && vm.selectionKind != kind) return
     preDrag = vm.selected
     anchorIndex = index
     hoverIndex = index
-    dragTarget = id !in preDrag
-    vm.setSelection(if (dragTarget) preDrag + id else preDrag - id)
+    dragFolder = file.isDirectory
+    dragTarget = file.id !in preDrag
+    vm.setSelection(if (dragTarget) preDrag + file.id else preDrag - file.id)
     clickSuppressed = true
     hasMoved = false
     dragActive = true
@@ -267,11 +279,15 @@ fun FileListPane(
           },
       ) {
         itemsIndexed(reorderable.items, key = { _, row -> row.file.id }) { _, row ->
+          val kind = if (row.file.isDirectory) SelectionKind.FOLDERS else SelectionKind.FILES
+          val canSelect = vm.selectionKind == SelectionKind.NONE || vm.selectionKind == kind
           FileRow(
             row = row,
+            canSelect = canSelect,
             onToggle = {
               if (!clickSuppressed) vm.toggleSelected(row.file.id)
             },
+            onOpen = { onOpen(row.file) },
             rowModifier = reorderableRow(reorderable.drag, row.file.id),
             handleModifier = Modifier.dragHandle(reorderable.drag, row.file.id),
           )
@@ -284,7 +300,9 @@ fun FileListPane(
 @Composable
 private fun FileRow(
   row: PlanRow,
+  canSelect: Boolean,
   onToggle: () -> Unit,
+  onOpen: () -> Unit,
   rowModifier: Modifier,
   handleModifier: Modifier,
 ) {
@@ -314,16 +332,48 @@ private fun FileRow(
           drawRect(color = errorBar, size = Size(width = 3.dp.toPx(), height = size.height))
         }
       }
-      .clickable(onClick = onToggle)
+      .clickable(enabled = row.file.isDirectory || canSelect) {
+        if (row.file.isDirectory) onOpen() else onToggle()
+      }
       .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Checkbox(
-      checked = row.selected,
-      onCheckedChange = null,
-      modifier = Modifier.size(30.dp),
-    )
+    // A disabled checkbox does not consume touches, so without the overlay the tap would
+    // fall through to the folder row and open it.
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+      Checkbox(
+        checked = row.selected,
+        onCheckedChange = if (canSelect) {
+          { onToggle() }
+        } else {
+          null
+        },
+        enabled = canSelect,
+        modifier = Modifier.size(30.dp),
+      )
+      if (!canSelect) {
+        // Consume the tap without adding a focusable "button" for a screen reader.
+        Box(
+          Modifier
+            .matchParentSize()
+            .pointerInput(Unit) { detectTapGestures { } },
+        )
+      }
+    }
     Spacer(Modifier.width(6.dp))
+    // The folder icon is what says "this row opens"; files leave the space blank so the
+    // names stay aligned.
+    Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+      if (row.file.isDirectory) {
+        Icon(
+          Icons.Rounded.Folder,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
+          tint = colors.primary.copy(alpha = 0.85f),
+        )
+      }
+    }
+    Spacer(Modifier.width(4.dp))
     Column(Modifier.weight(1f)) {
       NameLine(
         label = "Current",
@@ -338,6 +388,14 @@ private fun FileRow(
         style = MaterialTheme.typography.bodyMedium,
         color = targetColor,
         labelColor = labelColor,
+      )
+    }
+    if (row.file.isDirectory) {
+      Icon(
+        Icons.Rounded.ChevronRight,
+        contentDescription = "Open folder",
+        modifier = Modifier.size(18.dp),
+        tint = colors.onSurfaceVariant.copy(alpha = 0.6f),
       )
     }
     Icon(
@@ -398,15 +456,15 @@ private fun EmptyList(vm: RenameViewModel, onChooseFolder: () -> Unit) {
     )
     Spacer(Modifier.size(10.dp))
     Text(
-      if (vm.folder == null) "No folder yet" else "This folder has nothing to rename",
+      if (vm.folder == null) "No folder yet" else "This folder is empty",
       style = MaterialTheme.typography.titleSmall,
     )
     Spacer(Modifier.size(4.dp))
     Text(
       if (vm.folder == null) {
-        "Pick a folder and QuickRename lists its files. Nothing is renamed until you press the button."
+        "Pick a folder and QuickRename lists its files and subfolders. Nothing is renamed until you press the button."
       } else {
-        "If you expected files here, try Include subfolders or Show hidden in Advanced."
+        "Tap a folder to open it, or tick its checkbox to rename it. Files are selected the same way."
       },
       style = MaterialTheme.typography.bodySmall,
       color = colors.onSurfaceVariant,

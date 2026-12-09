@@ -4,9 +4,9 @@ Android        :  https://github.com/finnuen/QuickRename/releases/latest/downloa
 
 # QuickRename
 
-Bulk-renames files on Android without a computer. Pick a folder, build one rename recipe —
-a prefix, a number, a word to drop, a find and replace — watch every new name in the list
-before anything happens, then rename them all in one go. Undo puts the whole batch back.
+Bulk-renames files and folders on Android without a computer. Pick a folder, build one rename
+recipe — a prefix, a number, a word to drop, a find and replace — watch every new name in the
+list before anything happens, then rename them all in one go. Undo puts the whole batch back.
 
 ![QuickRename on Android](docs/quickrename.png)
 
@@ -24,9 +24,11 @@ before anything happens, then rename them all in one go. Undo puts the whole bat
   remove spaces.
 - **Include the format** when find, replace and word removal should reach the extension, so
   `.zip` can become `.cbz`; leave it off and the extension is never touched.
-- **Select what you like** — tick files one by one, long-press and slide to take a whole
-  range at once, or open *Select…* for all, none, or positions like `1-3, 7`. Sort once by
-  name, date or size, or drag rows into your own order.
+- **Files and folders** — the picked folder opens as a list of its entries. Tap a folder to
+  open it; tick its checkbox to rename that folder on its own, never its contents.
+- **Select what you like** — tick files or folders, one kind at a time, long-press and slide
+  to take a whole range at once, or open *Select…* for all files, none, or file positions like
+  `1-3, 7`. Sort once by name, date or size, or drag rows into your own order.
 - **Undo** the last batch, including one interrupted by the app being closed.
 
 Nothing is renamed until the button at the bottom is pressed, and the button says how many
@@ -36,9 +38,14 @@ in the list and skipped rather than guessed at.
 ## How it works
 
 QuickRename asks Android for one folder through the system folder picker. It has no storage
-permission of its own: everything it can see and rename is inside the folder you picked.
-Renames go through the folder's own provider, and the name is read back afterwards, so what
-the list shows is what the files are called.
+permission of its own: everything it can see and rename is inside the folder you picked. The
+list shows that folder's files and subfolders one level at a time; tap a folder to open it and
+the back arrow to return. Renames go through the folder's own provider, and the name is read
+back afterwards, so what the list shows is what the entries are called.
+
+A selection is one kind: files or folders, never both. *Select all* and the positions field
+apply to files; a folder is ticked by its own checkbox. The picked folder is the workspace —
+to rename it, pick its parent instead.
 
 A batch that includes a swap or a case-only change renames through a temporary name first,
 so two files can never be collapsed into one. A batch in progress is written to the app's

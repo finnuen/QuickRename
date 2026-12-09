@@ -49,6 +49,9 @@ class FolderAccess(private val context: Context) {
     return nameOf(docUri) ?: "Folder"
   }
 
+  fun rootId(treeUri: Uri): String? =
+    runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+
   fun nameOf(uri: Uri): String? = runCatching {
     resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
       ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
@@ -83,21 +86,15 @@ class FolderAccess(private val context: Context) {
     return out
   }
 
-  fun list(treeUri: Uri, includeSubfolders: Boolean, showHidden: Boolean): List<PlanFile> {
-    val out = mutableListOf<PlanFile>()
-    val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-    walk(treeUri, rootId, includeSubfolders, showHidden, 0, out)
-    return out
-  }
+  /** The provider's document id for a document URI, used to list a folder the user opens. */
+  fun documentId(uri: Uri): String? = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
 
-  private fun walk(
-    treeUri: Uri,
-    directoryId: String,
-    recurse: Boolean,
-    showHidden: Boolean,
-    depth: Int,
-    out: MutableList<PlanFile>,
-  ) {
+  /**
+   * One level of [directoryId]: its files and subfolders. Navigation replaces the old
+   * "include subfolders" walk — a folder is opened, not recursed into.
+   */
+  fun list(treeUri: Uri, directoryId: String, showHidden: Boolean): List<PlanFile> {
+    val out = mutableListOf<PlanFile>()
     val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, directoryId)
     val cursor = resolver.query(children, PROJECTION, null, null, null)
       ?: throw FolderException("That folder could not be read")
@@ -105,26 +102,21 @@ class FolderAccess(private val context: Context) {
       while (c.moveToNext()) {
         val id = c.getString(0) ?: continue
         val name = c.getString(1) ?: continue
-        val mime = c.getString(2)
-        val hidden = name.startsWith(".")
-        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-          if (recurse && !hidden && depth < MAX_DEPTH) {
-            walk(treeUri, id, true, showHidden, depth + 1, out)
-          }
-        } else if (showHidden || !hidden) {
-          out += PlanFile(
-            // A document id ("primary:Download/x/a.txt") is not a URI. Renaming needs the
-            // document URI built through the tree that was granted, or the provider
-            // rejects it with an authority error.
-            id = DocumentsContract.buildDocumentUriUsingTree(treeUri, id).toString(),
-            parentId = directoryId,
-            fullName = name,
-            size = c.getLong(3),
-            lastModified = c.getLong(4),
-          )
-        }
+        if (!showHidden && name.startsWith(".")) continue
+        out += PlanFile(
+          // A document id ("primary:Download/x/a.txt") is not a URI. Renaming needs the
+          // document URI built through the tree that was granted, or the provider
+          // rejects it with an authority error.
+          id = DocumentsContract.buildDocumentUriUsingTree(treeUri, id).toString(),
+          parentId = directoryId,
+          fullName = name,
+          size = c.getLong(3),
+          lastModified = c.getLong(4),
+          isDirectory = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR,
+        )
       }
     }
+    return out
   }
 
   /** Throws [FolderException] with the provider's own words when it refuses. */
@@ -142,7 +134,6 @@ class FolderAccess(private val context: Context) {
   fun log(message: String, error: Throwable? = null) = AppLog.record(context, message, error)
 
   private companion object {
-    const val MAX_DEPTH = 8
     val PROJECTION = arrayOf(
       DocumentsContract.Document.COLUMN_DOCUMENT_ID,
       DocumentsContract.Document.COLUMN_DISPLAY_NAME,

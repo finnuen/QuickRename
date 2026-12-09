@@ -17,7 +17,13 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 if not defined JAVA_HOME set "JAVA_HOME=%LOCALAPPDATA%\Programs\jdk21"
-if not defined ANDROID_HOME set "ANDROID_HOME=E:\Android\Sdk"
+if not defined ANDROID_HOME (
+  if exist "E:\Android\Sdk\platform-tools\adb.exe" (
+    set "ANDROID_HOME=E:\Android\Sdk"
+  ) else (
+    set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
+  )
+)
 if not defined ANDROID_SDK_ROOT set "ANDROID_SDK_ROOT=%ANDROID_HOME%"
 
 if not exist "%JAVA_HOME%\bin\java.exe" (

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.finnuen.quickrename.RenameViewModel
+import com.finnuen.quickrename.SelectionKind
 
 /**
  * The whole screen: a folder bar, the file list above, the tools below, and the one button
@@ -104,10 +106,10 @@ fun RenameScreen(vm: RenameViewModel, onPickFolder: () -> Unit) {
           .onSizeChanged { splitArea = it.height.coerceAtLeast(1) },
       ) {
         if (vm.toolsCollapsed) {
-          FileListPane(vm, Modifier.weight(1f), onPickFolder, onSelect = { showSelect = true })
+          FileListPane(vm, Modifier.weight(1f), onPickFolder, onSelect = { showSelect = true }, onOpen = vm::enterFolder)
           CollapsedToolsBar(onExpand = vm::toggleToolsCollapsed)
         } else {
-          FileListPane(vm, Modifier.weight(vm.splitRatio), onPickFolder, onSelect = { showSelect = true })
+          FileListPane(vm, Modifier.weight(vm.splitRatio), onPickFolder, onSelect = { showSelect = true }, onOpen = vm::enterFolder)
           DividerBar(
             onDrag = { delta -> vm.setSplit(vm.splitRatio + delta / splitArea.toFloat()) },
             onDragEnd = vm::commitSplit,
@@ -146,9 +148,12 @@ fun RenameScreen(vm: RenameViewModel, onPickFolder: () -> Unit) {
     SettingsSheet(vm, onDismiss = { showSettings = false })
   }
   if (showSelect) {
+    val fileRows = vm.rows.filter { !it.file.isDirectory }
     SelectionDialog(
-      total = vm.rows.size,
-      selectedCount = vm.selected.size,
+      totalFiles = fileRows.size,
+      selectedFiles = fileRows.count { it.selected },
+      selectedFolders = vm.rows.count { it.selected && it.file.isDirectory },
+      kind = vm.selectionKind,
       onAll = {
         vm.selectAll()
         showSelect = false
@@ -209,6 +214,16 @@ private fun TopBar(
         .padding(start = 4.dp, end = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      if (vm.canGoUp) {
+        IconButton(onClick = vm::goUp, modifier = Modifier.size(40.dp)) {
+          Icon(
+            Icons.Rounded.ArrowBack,
+            contentDescription = "Up one folder",
+            modifier = Modifier.size(22.dp),
+            tint = colors.onSurfaceVariant,
+          )
+        }
+      }
       IconButton(onClick = onOpenFolders, modifier = Modifier.size(40.dp)) {
         Icon(
           Icons.Rounded.FolderOpen,
@@ -224,7 +239,7 @@ private fun TopBar(
           .padding(horizontal = 2.dp),
       ) {
         Text(
-          vm.folder?.name ?: "No folder",
+          vm.currentDirName.ifBlank { vm.folder?.name ?: "No folder" },
           style = MaterialTheme.typography.titleSmall,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -233,7 +248,8 @@ private fun TopBar(
           if (vm.folder == null) {
             "Tap to choose a folder"
           } else {
-            "${vm.rows.size} files \u00B7 ${vm.activeCount} to rename"
+            val count = vm.rows.size
+            "${if (count == 1) "1 item" else "$count items"} \u00B7 ${vm.activeCount} to rename"
           },
           style = MaterialTheme.typography.labelSmall,
           color = colors.onSurfaceVariant,
@@ -381,11 +397,14 @@ private fun Footer(vm: RenameViewModel, onShowSkipped: () -> Unit) {
   val active = vm.activeCount
   val blocked = vm.blockedCount
   val unchanged = vm.rows.count { it.selected && it.unchanged }
+  val folderSelection = vm.selectionKind == SelectionKind.FOLDERS
+  val noun = if (folderSelection) "folder" else "file"
+  val nouns = if (folderSelection) "folders" else "files"
 
   val headline = when {
     vm.applying -> "Renaming\u2026"
-    active > 0 -> if (active == 1) "1 file ready" else "$active files ready"
-    vm.selected.isEmpty() -> "No files selected"
+    active > 0 -> if (active == 1) "1 $noun ready" else "$active $nouns ready"
+    vm.selected.isEmpty() -> "No $nouns selected"
     else -> "Nothing to change"
   }
 
@@ -393,9 +412,9 @@ private fun Footer(vm: RenameViewModel, onShowSkipped: () -> Unit) {
     if (blocked > 0) add("$blocked skipped: that name is taken or not allowed")
     if (unchanged > 0) add("$unchanged ${if (unchanged == 1) "keeps its name" else "keep their name"}")
     if (blocked == 0 && unchanged == 0 && active == 0 && vm.selected.isEmpty()) {
-      add("Tick files above, or press All")
+      add("Tick rows above, or use Select\u2026")
     }
-    if (blocked == 0 && unchanged == 0 && active > 0 && !vm.recipe.showFormat) {
+    if (blocked == 0 && unchanged == 0 && active > 0 && !folderSelection && !vm.recipe.showFormat) {
       add("The extension is kept")
     }
   }.joinToString(" \u00B7 ")
@@ -442,8 +461,8 @@ private fun Footer(vm: RenameViewModel, onShowSkipped: () -> Unit) {
           Text(
             when {
               vm.applying -> "Renaming\u2026"
-              active == 1 -> "Rename 1 file"
-              else -> "Rename $active files"
+              active == 1 -> "Rename 1 $noun"
+              else -> "Rename $active $nouns"
             },
           )
         }

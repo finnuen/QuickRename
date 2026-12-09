@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.finnuen.quickrename.BatchOutcome
 import com.finnuen.quickrename.RenameViewModel
+import com.finnuen.quickrename.SelectionKind
 import com.finnuen.quickrename.data.RenameBatch
 import com.finnuen.quickrename.rename.PlanRow
 
@@ -168,11 +169,11 @@ fun OutcomeDialog(outcome: BatchOutcome, onUndo: () -> Unit, onDismiss: () -> Un
       Text(
         when {
           undone && renamed == 0 -> "Nothing put back"
-          undone && renamed == 1 -> "1 file put back"
-          undone -> "$renamed files put back"
+          undone && renamed == 1 -> "1 item put back"
+          undone -> "$renamed items put back"
           renamed == 0 && outcome.failures.isNotEmpty() -> "Nothing renamed"
-          renamed == 1 -> "1 file renamed"
-          else -> "$renamed files renamed"
+          renamed == 1 -> "1 item renamed"
+          else -> "$renamed items renamed"
         },
       )
     },
@@ -268,15 +269,19 @@ fun SkippedNamesDialog(rows: List<PlanRow>, onDismiss: () -> Unit) {
 
 @Composable
 fun SelectionDialog(
-  total: Int,
-  selectedCount: Int,
+  totalFiles: Int,
+  selectedFiles: Int,
+  selectedFolders: Int,
+  kind: SelectionKind,
   onAll: () -> Unit,
   onNone: () -> Unit,
   onRange: (Set<Int>) -> Unit,
   onDismiss: () -> Unit,
 ) {
   var field by remember { mutableStateOf("") }
-  val positions = remember(field, total) { parsePositions(field, total) }
+  val positions = remember(field, totalFiles) { parsePositions(field, totalFiles) }
+  val foldersSelected = selectedFolders > 0
+  val rangeEnabled = !foldersSelected
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -284,10 +289,10 @@ fun SelectionDialog(
     text = {
       Column {
         Text(
-          when (selectedCount) {
-            0 -> "Nothing is selected yet."
-            1 -> "1 of $total files selected."
-            else -> "$selectedCount of $total files selected."
+          when {
+            foldersSelected && selectedFolders == 1 -> "1 folder selected."
+            foldersSelected -> "$selectedFolders folders selected."
+            else -> "$selectedFiles of $totalFiles files selected."
           },
           style = MaterialTheme.typography.bodyMedium,
         )
@@ -299,9 +304,9 @@ fun SelectionDialog(
               onDismiss()
             },
             modifier = Modifier.weight(1f),
-            enabled = total > 0,
+            enabled = !foldersSelected && totalFiles > 0,
           ) {
-            Text("Select all" + if (total > 0) " ($total)" else "")
+            Text("Select all files" + if (totalFiles > 0) " ($totalFiles)" else "")
           }
           OutlinedButton(
             onClick = {
@@ -309,14 +314,18 @@ fun SelectionDialog(
               onDismiss()
             },
             modifier = Modifier.weight(1f),
-            enabled = selectedCount > 0,
+            enabled = selectedFiles + selectedFolders > 0,
           ) {
             Text("Deselect all")
           }
         }
         Spacer(Modifier.height(14.dp))
         Text(
-          "Or add a range of positions \u2014 1-3, 7.",
+          if (rangeEnabled) {
+            "Or add a range of file positions \u2014 1-3, 7."
+          } else {
+            "A range adds files; deselect the folders first to use it."
+          },
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -326,7 +335,8 @@ fun SelectionDialog(
             label = "Positions",
             value = field,
             modifier = Modifier.weight(1f),
-            placeholder = if (total > 0) "1-$total" else "No files",
+            placeholder = if (totalFiles > 0) "1-$totalFiles" else "No files",
+            enabled = rangeEnabled,
             onValueChange = { field = it },
           )
           Spacer(Modifier.width(8.dp))
@@ -335,14 +345,14 @@ fun SelectionDialog(
               onRange(positions)
               onDismiss()
             },
-            enabled = positions.isNotEmpty(),
+            enabled = rangeEnabled && positions.isNotEmpty(),
           ) {
             Text(if (positions.isEmpty()) "Add" else "Add ${positions.size}")
           }
         }
         Spacer(Modifier.height(4.dp))
         Text(
-          "Positions count from the top of the list, and are added to what is already selected.",
+          "Positions count the files in this folder, in the order shown.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -366,9 +376,9 @@ fun PendingBatchDialog(
     title = { Text("The last rename did not finish") },
     text = {
       Text(
-        "QuickRename was closed while renaming $count ${if (count == 1) "file" else "files"}" +
+        "QuickRename was closed while renaming $count ${if (count == 1) "item" else "items"}" +
           (folderName?.let { " in $it" } ?: "") +
-          ". Undo puts back the ones it got to; later renames in that folder are left alone.",
+          ". Undo puts back the ones it got to; anything renamed since is left alone.",
       )
     },
     confirmButton = {

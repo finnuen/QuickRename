@@ -79,10 +79,12 @@ emulator (or any JVM-heavy app) and rebuild. Do not raise `org.gradle.jvmargs` b
   shows the current folder; tapping a folder row opens it, and the back arrow pops a stack of
   visited directories (no parent lookups — they fail on opaque providers). The picked root
   itself is not in the list: to rename it, pick its parent. Navigation clears the selection.
-- **A selection is one kind: files or folders, never both.** `SelectionKind` gates the
-  checkbox and row tap of the other kind; folder checkboxes select the folder alone, never
-  its contents. *Select all* and the positions range apply to files only; folder selection is
-  one checkbox at a time. Folders sort before files within every sort mode.
+- **A selection is one kind: files or folders, never both.** The overflow menu chooses the
+  mode: *Choose files* / *Choose folders*, both available while nothing is selected and the
+  other dimmed once a row is ticked. The mode's rows carry a number and a checkbox; the other
+  kind stays visible without either (a folder in Files mode is the way into it, a file in
+  Folders mode is context). Folder checkboxes select the folder alone, never its contents.
+  Folders sort before files within every sort mode.
 - **Numbering follows the visible list order, not the file system.** `order` in the view
   model is the authority; `RenamePlanner` numbers only selected rows, in that order, so
   unselecting an entry renumbers without gaps.
@@ -94,10 +96,12 @@ emulator (or any JVM-heavy app) and rebuild. Do not raise `org.gradle.jvmargs` b
   programmatically instead. A press in the last 40dp (the reorder handle) must not start a
   selection drag, and the tap that ends a drag is suppressed for 180ms so it cannot toggle
   the anchor twice.
-- **The Select dialog only adds.** *Select all files* and *Deselect all* are the whole-list
-  actions; a positions range is added to the file selection and never removes anything,
-  matching Lemon MTL. Folder rows are ticked one by one and the dialog disables the file
-  actions while a folder is selected.
+- **The Select dialog only adds.** *All files* (or *All folders*), *Deselect all*, *Odd* and
+  *Even* sit in a slim 2×2 grid; *Odd* and *Even* replace the selection with every other
+  numbered entry, while a positions range adds to it and never removes anything, matching
+  Lemon MTL. The positions count the mode's entries in the order shown, from the number
+  beside each checkbox, and the field's placeholder is the live `1-<total>`. Each action
+  closes the dialog; the range stays reachable while either mode is active.
 - **A row with a problem is never renamed.** `PlanRow.active` is the only thing the rename
   button counts, and it requires selected, no problem, not unchanged. The reason is shown by
   a 3dp red edge on the row alone — the text keeps its normal colours — and the footer counts
@@ -162,9 +166,9 @@ Separator does not), Find and replace, Words to remove and Advanced
 header with a one-line summary of its state while closed, and its fields only while open. Do
 not put an always-visible card back in; that is what made the pane scroll.
 
-The list header carries the selected count, *Select…* (all files/none/file positions), the
-sort menu and refresh; a tap on a file toggles it, a tap on a folder opens it, a folder's
-checkbox selects it, and a long-press starts a drag range of the same kind.
+The list header carries the selected count, *Select…* (all files/folders, none, odd, even or
+positions), the sort menu and refresh; a tap on a file toggles it, a tap on a folder opens
+it, a folder's checkbox selects it, and a long-press starts a drag range of the same kind.
 
 ## Marked ground
 

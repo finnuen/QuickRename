@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -148,18 +149,24 @@ fun RenameScreen(vm: RenameViewModel, onPickFolder: () -> Unit) {
     SettingsSheet(vm, onDismiss = { showSettings = false })
   }
   if (showSelect) {
-    val fileRows = vm.rows.filter { !it.file.isDirectory }
     SelectionDialog(
-      totalFiles = fileRows.size,
-      selectedFiles = fileRows.count { it.selected },
-      selectedFolders = vm.rows.count { it.selected && it.file.isDirectory },
-      kind = vm.selectionKind,
+      total = vm.selectableCount,
+      selected = vm.selected.size,
+      folderMode = vm.selectionMode == SelectionKind.FOLDERS,
       onAll = {
         vm.selectAll()
         showSelect = false
       },
       onNone = {
         vm.clearSelection()
+        showSelect = false
+      },
+      onOdd = {
+        vm.selectParity(odd = true)
+        showSelect = false
+      },
+      onEven = {
+        vm.selectParity(odd = false)
         showSelect = false
       },
       onRange = { positions ->
@@ -248,8 +255,9 @@ private fun TopBar(
           if (vm.folder == null) {
             "Tap to choose a folder"
           } else {
-            val count = vm.rows.size
-            "${if (count == 1) "1 item" else "$count items"} \u00B7 ${vm.activeCount} to rename"
+            val count = vm.selectableCount
+            val noun = if (vm.selectionMode == SelectionKind.FOLDERS) "folders" else "files"
+            "${if (count == 1) noun.dropLast(1) else "$count $noun"} \u00B7 ${vm.activeCount} to rename"
           },
           style = MaterialTheme.typography.labelSmall,
           color = colors.onSurfaceVariant,
@@ -272,7 +280,34 @@ private fun TopBar(
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
           DropdownMenuItem(
-            text = { Text("Choose folder\u2026") },
+            text = { Text("Choose files") },
+            leadingIcon = if (vm.selectionMode == SelectionKind.FILES) {
+              { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+            } else {
+              null
+            },
+            enabled = vm.selected.isEmpty() || vm.selectionMode == SelectionKind.FILES,
+            onClick = {
+              menu = false
+              vm.switchSelection(SelectionKind.FILES)
+            },
+          )
+          DropdownMenuItem(
+            text = { Text("Choose folders") },
+            leadingIcon = if (vm.selectionMode == SelectionKind.FOLDERS) {
+              { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+            } else {
+              null
+            },
+            enabled = vm.selected.isEmpty() || vm.selectionMode == SelectionKind.FOLDERS,
+            onClick = {
+              menu = false
+              vm.switchSelection(SelectionKind.FOLDERS)
+            },
+          )
+          HorizontalDivider()
+          DropdownMenuItem(
+            text = { Text("Change folder\u2026") },
             onClick = {
               menu = false
               onOpenFolders()
@@ -397,7 +432,7 @@ private fun Footer(vm: RenameViewModel, onShowSkipped: () -> Unit) {
   val active = vm.activeCount
   val blocked = vm.blockedCount
   val unchanged = vm.rows.count { it.selected && it.unchanged }
-  val folderSelection = vm.selectionKind == SelectionKind.FOLDERS
+  val folderSelection = vm.selectionMode == SelectionKind.FOLDERS
   val noun = if (folderSelection) "folder" else "file"
   val nouns = if (folderSelection) "folders" else "files"
 

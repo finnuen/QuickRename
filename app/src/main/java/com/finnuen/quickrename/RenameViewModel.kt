@@ -76,6 +76,10 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
   var sortMode by mutableStateOf(SortMode.NAME_ASC)
     private set
 
+  /** Files or Folders: which kind the list selects and renames. The other is not selectable. */
+  var selectionMode by mutableStateOf(SelectionKind.FILES)
+    private set
+
   /** The folder whose entries are listed; the picked folder starts as the workspace root. */
   var currentDirId by mutableStateOf<String?>(null)
     private set
@@ -130,14 +134,18 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
     rows.count { it.selected && it.problem != null && !it.unchanged }
   }
 
-  val selectionKind: SelectionKind by derivedStateOf {
-    val chosen = rows.filter { it.file.id in selected }
-    when {
-      chosen.isEmpty() -> SelectionKind.NONE
-      chosen.any { it.file.isDirectory } -> SelectionKind.FOLDERS
-      else -> SelectionKind.FILES
-    }
+  /**
+   * What a row of this folder can be selected as. The other kind stays visible but has no
+   * checkbox: in Files mode a subfolder is still the way into it, and in Folders mode the
+   * files are shown for context only.
+   */
+  fun isSelectable(file: PlanFile): Boolean = when (selectionMode) {
+    SelectionKind.FOLDERS -> file.isDirectory
+    SelectionKind.FILES -> !file.isDirectory
+    SelectionKind.NONE -> false
   }
+
+  val selectableCount: Int by derivedStateOf { rows.count { isSelectable(it.file) } }
 
   init {
     folder?.let { openFolder(it) }
@@ -198,6 +206,7 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
     currentDirId = null
     currentDirName = ""
     pathStack = emptyList()
+    selectionMode = SelectionKind.FILES
     files = emptyList()
     order = emptyList()
     selected = emptySet()
@@ -278,22 +287,36 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
 
   fun toggleSelected(id: String) {
     val row = rows.firstOrNull { it.file.id == id } ?: return
-    val kind = if (row.file.isDirectory) SelectionKind.FOLDERS else SelectionKind.FILES
-    if (id in selected) {
-      selected = selected - id
-      return
-    }
-    if (selectionKind != SelectionKind.NONE && selectionKind != kind) return
-    selected = selected + id
+    if (!isSelectable(row.file)) return
+    selected = if (id in selected) selected - id else selected + id
   }
 
-  /** Selects every file in the open folder. A folder selection blocks it, by design. */
+  /** Selects every entry the current mode allows: all files, or all folders. */
   fun selectAll() {
-    if (selectionKind == SelectionKind.FOLDERS) return
-    selected = rows.filter { !it.file.isDirectory }.map { it.file.id }.toSet()
+    selected = rows.filter { isSelectable(it.file) }.map { it.file.id }.toSet()
+  }
+
+  /** Selects the odd (1st, 3rd, …) or even (2nd, 4th, …) numbered entries of the mode. */
+  fun selectParity(odd: Boolean) {
+    val entries = rows.filter { isSelectable(it.file) }
+    if (entries.isEmpty()) return
+    selected = entries.filterIndexed { index, _ -> (index % 2 == 0) == odd }
+      .map { it.file.id }
+      .toSet()
   }
 
   fun clearSelection() {
+    selected = emptySet()
+  }
+
+  /**
+   * Switches between files and folders. Only an empty selection may switch; the menu dims
+   * the other mode while rows are ticked, so a batch can never hold both kinds.
+   */
+  fun switchSelection(kind: SelectionKind) {
+    if (kind == SelectionKind.NONE || kind == selectionMode) return
+    if (selected.isNotEmpty()) return
+    selectionMode = kind
     selected = emptySet()
   }
 
@@ -303,13 +326,13 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   /**
-   * Adds the 1-based positions in [positions] among the *files* of this folder. Only ever
-   * adds, so a hand-made selection survives a range, exactly like the Select dialog.
+   * Adds the 1-based positions in [positions] among the selectable entries of this folder.
+   * Only ever adds, so a hand-made selection survives a range, exactly like the Select dialog.
    */
   fun addSelectionAt(positions: Set<Int>) {
-    if (positions.isEmpty() || selectionKind == SelectionKind.FOLDERS) return
-    val fileRows = rows.filter { !it.file.isDirectory }
-    val ids = positions.mapNotNull { fileRows.getOrNull(it - 1)?.file?.id }
+    if (positions.isEmpty()) return
+    val entries = rows.filter { isSelectable(it.file) }
+    val ids = positions.mapNotNull { entries.getOrNull(it - 1)?.file?.id }
     selected = selected + ids
   }
 

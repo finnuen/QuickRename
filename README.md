@@ -24,11 +24,13 @@ list before anything happens, then rename them all in one go. Undo puts the whol
   remove spaces.
 - **Include the format** when find, replace and word removal should reach the extension, so
   `.zip` can become `.cbz`; leave it off and the extension is never touched.
-- **Files and folders** — the picked folder opens as a list of its entries. Tap a folder to
-  open it; tick its checkbox to rename that folder on its own, never its contents.
-- **Select what you like** — tick files or folders, one kind at a time, long-press and slide
-  to take a whole range at once, or open *Select…* for all files, none, or file positions like
-  `1-3, 7`. Sort once by name, date or size, or drag rows into your own order.
+- **Files and folders** — the picked folder opens as a list of its entries. The menu switches
+  between choosing files and choosing folders; a folder row still opens when tapped, and its
+  checkbox renames that folder on its own, never its contents.
+- **Select what you like** — every selectable row carries its number, tick rows one by one,
+  long-press and slide to take a whole range at once, or open *Select…* for all, none, odd,
+  even, or positions like `1-3, 7`. Sort once by name, date or size, or drag rows into your
+  own order.
 - **Undo** the last batch, including one interrupted by the app being closed.
 
 Nothing is renamed until the button at the bottom is pressed, and the button says how many
@@ -43,9 +45,10 @@ list shows that folder's files and subfolders one level at a time; tap a folder 
 the back arrow to return. Renames go through the folder's own provider, and the name is read
 back afterwards, so what the list shows is what the entries are called.
 
-A selection is one kind: files or folders, never both. *Select all* and the positions field
-apply to files; a folder is ticked by its own checkbox. The picked folder is the workspace —
-to rename it, pick its parent instead.
+A selection is one kind: files or folders, never both. The overflow menu chooses the mode,
+and the other choice dims once a row is ticked. The numbered rows, *Select all*, *Odd*,
+*Even* and the positions field all count the mode's entries in the order shown. The picked
+folder is the workspace — to rename it, pick its parent instead.
 
 A batch that includes a swap or a case-only change renames through a temporary name first,
 so two files can never be collapsed into one. A batch in progress is written to the app's

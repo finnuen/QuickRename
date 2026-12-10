@@ -1,7 +1,9 @@
 package com.finnuen.quickrename.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -28,7 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -43,7 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.finnuen.quickrename.BatchOutcome
 import com.finnuen.quickrename.RenameViewModel
-import com.finnuen.quickrename.SelectionKind
 import com.finnuen.quickrename.data.RenameBatch
 import com.finnuen.quickrename.rename.PlanRow
 
@@ -269,19 +271,24 @@ fun SkippedNamesDialog(rows: List<PlanRow>, onDismiss: () -> Unit) {
 
 @Composable
 fun SelectionDialog(
-  totalFiles: Int,
-  selectedFiles: Int,
-  selectedFolders: Int,
-  kind: SelectionKind,
+  total: Int,
+  selected: Int,
+  folderMode: Boolean,
   onAll: () -> Unit,
   onNone: () -> Unit,
+  onOdd: () -> Unit,
+  onEven: () -> Unit,
   onRange: (Set<Int>) -> Unit,
   onDismiss: () -> Unit,
 ) {
   var field by remember { mutableStateOf("") }
-  val positions = remember(field, totalFiles) { parsePositions(field, totalFiles) }
-  val foldersSelected = selectedFolders > 0
-  val rangeEnabled = !foldersSelected
+  val positions = remember(field, total) { parsePositions(field, total) }
+  val nouns = if (folderMode) "folders" else "files"
+
+  fun run(action: () -> Unit) {
+    action()
+    onDismiss()
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -289,43 +296,39 @@ fun SelectionDialog(
     text = {
       Column {
         Text(
-          when {
-            foldersSelected && selectedFolders == 1 -> "1 folder selected."
-            foldersSelected -> "$selectedFolders folders selected."
-            else -> "$selectedFiles of $totalFiles files selected."
-          },
+          "$selected of $total $nouns selected.",
           style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(10.dp))
+        // A 2×2 grid of slim buttons: two bulk actions on top, the two parity picks below.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedButton(
-            onClick = {
-              onAll()
-              onDismiss()
-            },
+          SlimButton(
+            label = if (folderMode) "All folders" else "All files",
             modifier = Modifier.weight(1f),
-            enabled = !foldersSelected && totalFiles > 0,
-          ) {
-            Text("Select all files" + if (totalFiles > 0) " ($totalFiles)" else "")
-          }
-          OutlinedButton(
-            onClick = {
-              onNone()
-              onDismiss()
-            },
+            enabled = total > 0,
+          ) { run(onAll) }
+          SlimButton(
+            label = "Deselect all",
             modifier = Modifier.weight(1f),
-            enabled = selectedFiles + selectedFolders > 0,
-          ) {
-            Text("Deselect all")
-          }
+            enabled = selected > 0,
+          ) { run(onNone) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          SlimButton(
+            label = "Odd",
+            modifier = Modifier.weight(1f),
+            enabled = total > 0,
+          ) { run(onOdd) }
+          SlimButton(
+            label = "Even",
+            modifier = Modifier.weight(1f),
+            enabled = total > 0,
+          ) { run(onEven) }
         }
         Spacer(Modifier.height(14.dp))
         Text(
-          if (rangeEnabled) {
-            "Or add a range of file positions \u2014 1-3, 7."
-          } else {
-            "A range adds files; deselect the folders first to use it."
-          },
+          "Or add a range of positions \u2014 1-3, 7.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -335,8 +338,7 @@ fun SelectionDialog(
             label = "Positions",
             value = field,
             modifier = Modifier.weight(1f),
-            placeholder = if (totalFiles > 0) "1-$totalFiles" else "No files",
-            enabled = rangeEnabled,
+            placeholder = if (total > 0) "1-$total" else "Nothing here",
             onValueChange = { field = it },
           )
           Spacer(Modifier.width(8.dp))
@@ -345,14 +347,14 @@ fun SelectionDialog(
               onRange(positions)
               onDismiss()
             },
-            enabled = rangeEnabled && positions.isNotEmpty(),
+            enabled = positions.isNotEmpty(),
           ) {
             Text(if (positions.isEmpty()) "Add" else "Add ${positions.size}")
           }
         }
         Spacer(Modifier.height(4.dp))
         Text(
-          "Positions count the files in this folder, in the order shown.",
+          "Positions count the $nouns in this folder, in the order shown.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -360,6 +362,39 @@ fun SelectionDialog(
     },
     confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
   )
+}
+
+/** A half-width action for the Select dialog: short enough that the label stays one line. */
+@Composable
+private fun SlimButton(
+  label: String,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  onClick: () -> Unit,
+) {
+  val colors = MaterialTheme.colorScheme
+  Surface(
+    modifier = modifier
+      .height(34.dp)
+      .clickable(enabled = enabled, onClick = onClick),
+    shape = RoundedCornerShape(8.dp),
+    color = androidx.compose.ui.graphics.Color.Transparent,
+    border = BorderStroke(
+      1.dp,
+      if (enabled) colors.outline else colors.outlineVariant.copy(alpha = 0.5f),
+    ),
+  ) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+      Text(
+        label,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.5f),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
 }
 
 /** Shown at launch when a batch was written down but never marked finished. */

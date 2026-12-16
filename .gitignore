@@ -21,6 +21,9 @@ keystore/
 # Secrets
 .env
 
+# Working release-note draft, reviewed here and never committed
+RELEASENOTE.md
+
 # OS
 .DS_Store
 Thumbs.db

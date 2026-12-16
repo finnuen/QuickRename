@@ -2,6 +2,7 @@ package com.finnuen.quickrename.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +75,6 @@ fun FileListPane(
   onOpen: (PlanFile) -> Unit,
 ) {
   val rows = vm.rows
-  val mode = vm.selectionMode
   val listState = rememberLazyListState()
   val reorderable = rememberReorderableList(
     source = rows,
@@ -84,13 +84,15 @@ fun FileListPane(
   )
   var sortOpen by remember { mutableStateOf(false) }
 
-  // The number shown beside a checkbox is its position among the entries the current mode
-  // allows, so the Select dialog's range and the visible numbers agree.
-  val positions: Map<String, Int> = remember(rows, mode) {
-    var number = 0
+  // The number beside a checkbox is its position among rows of the same kind, so the Select
+  // dialog's range and odd/even picks agree with the visible numbers. Folders sort first, so
+  // each kind counts from 1 in the order shown.
+  val positions: Map<String, Int> = remember(rows) {
+    var folder = 0
+    var file = 0
     buildMap {
       rows.forEach { row ->
-        if (vm.isSelectable(row.file)) put(row.file.id, ++number)
+        if (row.file.isDirectory) put(row.file.id, ++folder) else put(row.file.id, ++file)
       }
     }
   }
@@ -199,12 +201,12 @@ fun FileListPane(
       Caption("Preview")
       Spacer(Modifier.width(6.dp))
       Text(
-        "${vm.selected.size} of ${vm.selectableCount}",
+        "${vm.selected.size} of ${rows.size}",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       Spacer(Modifier.weight(1f))
-      if (vm.selectableCount > 0) {
+      if (rows.isNotEmpty()) {
         TextButton(
           onClick = onSelect,
           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
@@ -293,7 +295,6 @@ fun FileListPane(
             row = row,
             position = positions[row.file.id],
             selectable = selectable,
-            navigation = !selectable,
             onToggle = {
               if (!clickSuppressed) vm.toggleSelected(row.file.id)
             },
@@ -308,23 +309,22 @@ fun FileListPane(
 }
 
 /**
- * One row. A selectable entry shows its number, checkbox and the current/new names. A row of
- * the other kind has no number and no checkbox: a folder in Files mode is only the way into
- * it, and a file in Folders mode is there for context.
+ * One row: its kind's position, a checkbox and the current/new names. A folder row opens when
+ * tapped; the checkbox selects it for renaming instead. When the other kind is ticked the
+ * checkbox dims and stops taking taps, so it cannot switch the batch's kind.
  */
 @Composable
 private fun FileRow(
   row: PlanRow,
   position: Int?,
   selectable: Boolean,
-  navigation: Boolean,
   onToggle: () -> Unit,
   onOpen: () -> Unit,
   rowModifier: Modifier,
   handleModifier: Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
-  val problem = !navigation && row.problem != null && !row.unchanged
+  val problem = row.problem != null && !row.unchanged
   val errorBar = colors.error.copy(alpha = 0.9f)
   val targetColor = when {
     row.unchanged -> colors.onSurfaceVariant
@@ -358,19 +358,32 @@ private fun FileRow(
     Text(
       position?.toString().orEmpty(),
       style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-      color = colors.onSurfaceVariant.copy(alpha = 0.75f),
+      color = colors.onSurfaceVariant.copy(alpha = if (selectable) 0.75f else 0.35f),
       textAlign = TextAlign.End,
       maxLines = 1,
       modifier = Modifier.width(28.dp),
     )
-    if (selectable) {
+    // A disabled checkbox does not consume touches, so without the overlay a tap on a
+    // folder's dimmed checkbox would fall through to the row and open the folder.
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
       Checkbox(
         checked = row.selected,
-        onCheckedChange = { onToggle() },
+        onCheckedChange = if (selectable) {
+          { onToggle() }
+        } else {
+          null
+        },
+        enabled = selectable,
         modifier = Modifier.size(30.dp),
       )
-    } else {
-      Spacer(Modifier.width(30.dp))
+      if (!selectable) {
+        // Consume the tap without adding a focusable "button" for a screen reader.
+        Box(
+          Modifier
+            .matchParentSize()
+            .pointerInput(Unit) { detectTapGestures { } },
+        )
+      }
     }
     Spacer(Modifier.width(6.dp))
     // The folder icon is what says "this row opens"; files leave the space blank so the
@@ -387,30 +400,20 @@ private fun FileRow(
     }
     Spacer(Modifier.width(4.dp))
     Column(Modifier.weight(1f)) {
-      if (navigation) {
-        Text(
-          row.file.fullName,
-          style = MaterialTheme.typography.bodyMedium,
-          color = colors.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      } else {
-        NameLine(
-          label = "Current",
-          name = AnnotatedString(row.file.fullName),
-          style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
-          color = colors.onSurfaceVariant,
-          labelColor = labelColor,
-        )
-        NameLine(
-          label = "New",
-          name = newName,
-          style = MaterialTheme.typography.bodyMedium,
-          color = targetColor,
-          labelColor = labelColor,
-        )
-      }
+      NameLine(
+        label = "Current",
+        name = AnnotatedString(row.file.fullName),
+        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+        color = colors.onSurfaceVariant,
+        labelColor = labelColor,
+      )
+      NameLine(
+        label = "New",
+        name = newName,
+        style = MaterialTheme.typography.bodyMedium,
+        color = targetColor,
+        labelColor = labelColor,
+      )
     }
     if (row.file.isDirectory) {
       Icon(

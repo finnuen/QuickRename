@@ -76,10 +76,6 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
   var sortMode by mutableStateOf(SortMode.NAME_ASC)
     private set
 
-  /** Files or Folders: which kind the list selects and renames. The other is not selectable. */
-  var selectionMode by mutableStateOf(SelectionKind.FILES)
-    private set
-
   /** The folder whose entries are listed; the picked folder starts as the workspace root. */
   var currentDirId by mutableStateOf<String?>(null)
     private set
@@ -134,18 +130,40 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
     rows.count { it.selected && it.problem != null && !it.unchanged }
   }
 
-  /**
-   * What a row of this folder can be selected as. The other kind stays visible but has no
-   * checkbox: in Files mode a subfolder is still the way into it, and in Folders mode the
-   * files are shown for context only.
-   */
-  fun isSelectable(file: PlanFile): Boolean = when (selectionMode) {
-    SelectionKind.FOLDERS -> file.isDirectory
-    SelectionKind.FILES -> !file.isDirectory
-    SelectionKind.NONE -> false
+  /** What the ticked rows are: files, folders, or nothing yet. Never a mix. */
+  val selectionKind: SelectionKind by derivedStateOf {
+    val chosen = rows.filter { it.file.id in selected }
+    when {
+      chosen.isEmpty() -> SelectionKind.NONE
+      chosen.any { it.file.isDirectory } -> SelectionKind.FOLDERS
+      else -> SelectionKind.FILES
+    }
   }
 
-  val selectableCount: Int by derivedStateOf { rows.count { isSelectable(it.file) } }
+  /** The kind the Select dialog works on: folders once a folder is ticked, files otherwise. */
+  val activeKind: SelectionKind
+    get() = when {
+      selectionKind == SelectionKind.FOLDERS -> SelectionKind.FOLDERS
+      selectionKind == SelectionKind.FILES -> SelectionKind.FILES
+      rows.isNotEmpty() && rows.none { !it.file.isDirectory } -> SelectionKind.FOLDERS
+      else -> SelectionKind.FILES
+    }
+
+  /** Rows of one kind in the shown order; their 1-based index is the number beside the row. */
+  fun kindRows(kind: SelectionKind): List<PlanRow> = rows.filter {
+    (kind == SelectionKind.FOLDERS) == it.file.isDirectory
+  }
+
+  val activeTotal: Int by derivedStateOf { kindRows(activeKind).size }
+
+  /**
+   * Both kinds can be ticked while nothing is selected. The first tick locks the kind: the
+   * other kind stays listed (folders still open when tapped) but its checkbox is disabled.
+   */
+  fun isSelectable(file: PlanFile): Boolean {
+    val kind = selectionKind
+    return kind == SelectionKind.NONE || (kind == SelectionKind.FOLDERS) == file.isDirectory
+  }
 
   init {
     folder?.let { openFolder(it) }
@@ -206,7 +224,6 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
     currentDirId = null
     currentDirName = ""
     pathStack = emptyList()
-    selectionMode = SelectionKind.FILES
     files = emptyList()
     order = emptyList()
     selected = emptySet()
@@ -291,14 +308,14 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
     selected = if (id in selected) selected - id else selected + id
   }
 
-  /** Selects every entry the current mode allows: all files, or all folders. */
+  /** Selects every row of the active kind: all files, or all folders once a folder is ticked. */
   fun selectAll() {
-    selected = rows.filter { isSelectable(it.file) }.map { it.file.id }.toSet()
+    selected = kindRows(activeKind).map { it.file.id }.toSet()
   }
 
-  /** Selects the odd (1st, 3rd, …) or even (2nd, 4th, …) numbered entries of the mode. */
+  /** Selects the odd (1st, 3rd, …) or even (2nd, 4th, …) numbered rows of the active kind. */
   fun selectParity(odd: Boolean) {
-    val entries = rows.filter { isSelectable(it.file) }
+    val entries = kindRows(activeKind)
     if (entries.isEmpty()) return
     selected = entries.filterIndexed { index, _ -> (index % 2 == 0) == odd }
       .map { it.file.id }
@@ -309,29 +326,19 @@ class RenameViewModel(app: Application) : AndroidViewModel(app) {
     selected = emptySet()
   }
 
-  /**
-   * Switches between files and folders. Only an empty selection may switch; the menu dims
-   * the other mode while rows are ticked, so a batch can never hold both kinds.
-   */
-  fun switchSelection(kind: SelectionKind) {
-    if (kind == SelectionKind.NONE || kind == selectionMode) return
-    if (selected.isNotEmpty()) return
-    selectionMode = kind
-    selected = emptySet()
-  }
-
   /** Replaces the selection outright; the drag-select gesture commits each range this way. */
   fun setSelection(ids: Set<String>) {
     selected = ids
   }
 
   /**
-   * Adds the 1-based positions in [positions] among the selectable entries of this folder.
-   * Only ever adds, so a hand-made selection survives a range, exactly like the Select dialog.
+   * Adds the 1-based positions in [positions] among the rows of the active kind — the same
+   * numbers shown beside the checkboxes. Only ever adds, so a hand-made selection survives a
+   * range, exactly like the Select dialog.
    */
   fun addSelectionAt(positions: Set<Int>) {
     if (positions.isEmpty()) return
-    val entries = rows.filter { isSelectable(it.file) }
+    val entries = kindRows(activeKind)
     val ids = positions.mapNotNull { entries.getOrNull(it - 1)?.file?.id }
     selected = selected + ids
   }

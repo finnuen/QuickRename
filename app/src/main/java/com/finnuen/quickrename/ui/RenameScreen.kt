@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -150,9 +149,9 @@ fun RenameScreen(vm: RenameViewModel, onPickFolder: () -> Unit) {
   }
   if (showSelect) {
     SelectionDialog(
-      total = vm.selectableCount,
+      total = vm.activeTotal,
       selected = vm.selected.size,
-      folderMode = vm.selectionMode == SelectionKind.FOLDERS,
+      folderMode = vm.activeKind == SelectionKind.FOLDERS,
       onAll = {
         vm.selectAll()
         showSelect = false
@@ -255,9 +254,8 @@ private fun TopBar(
           if (vm.folder == null) {
             "Tap to choose a folder"
           } else {
-            val count = vm.selectableCount
-            val noun = if (vm.selectionMode == SelectionKind.FOLDERS) "folders" else "files"
-            "${if (count == 1) noun.dropLast(1) else "$count $noun"} \u00B7 ${vm.activeCount} to rename"
+            val count = vm.rows.size
+            "${if (count == 1) "1 item" else "$count items"} \u00B7 ${vm.activeCount} to rename"
           },
           style = MaterialTheme.typography.labelSmall,
           color = colors.onSurfaceVariant,
@@ -279,33 +277,6 @@ private fun TopBar(
           Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = colors.onSurfaceVariant)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-          DropdownMenuItem(
-            text = { Text("Choose files") },
-            leadingIcon = if (vm.selectionMode == SelectionKind.FILES) {
-              { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-            } else {
-              null
-            },
-            enabled = vm.selected.isEmpty() || vm.selectionMode == SelectionKind.FILES,
-            onClick = {
-              menu = false
-              vm.switchSelection(SelectionKind.FILES)
-            },
-          )
-          DropdownMenuItem(
-            text = { Text("Choose folders") },
-            leadingIcon = if (vm.selectionMode == SelectionKind.FOLDERS) {
-              { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-            } else {
-              null
-            },
-            enabled = vm.selected.isEmpty() || vm.selectionMode == SelectionKind.FOLDERS,
-            onClick = {
-              menu = false
-              vm.switchSelection(SelectionKind.FOLDERS)
-            },
-          )
-          HorizontalDivider()
           DropdownMenuItem(
             text = { Text("Change folder\u2026") },
             onClick = {
@@ -432,14 +403,14 @@ private fun Footer(vm: RenameViewModel, onShowSkipped: () -> Unit) {
   val active = vm.activeCount
   val blocked = vm.blockedCount
   val unchanged = vm.rows.count { it.selected && it.unchanged }
-  val folderSelection = vm.selectionMode == SelectionKind.FOLDERS
+  val folderSelection = vm.selectionKind == SelectionKind.FOLDERS
   val noun = if (folderSelection) "folder" else "file"
   val nouns = if (folderSelection) "folders" else "files"
 
   val headline = when {
     vm.applying -> "Renaming\u2026"
     active > 0 -> if (active == 1) "1 $noun ready" else "$active $nouns ready"
-    vm.selected.isEmpty() -> "No $nouns selected"
+    vm.selected.isEmpty() -> "Nothing selected"
     else -> "Nothing to change"
   }
 

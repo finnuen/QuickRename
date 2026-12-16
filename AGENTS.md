@@ -79,12 +79,14 @@ emulator (or any JVM-heavy app) and rebuild. Do not raise `org.gradle.jvmargs` b
   shows the current folder; tapping a folder row opens it, and the back arrow pops a stack of
   visited directories (no parent lookups — they fail on opaque providers). The picked root
   itself is not in the list: to rename it, pick its parent. Navigation clears the selection.
-- **A selection is one kind: files or folders, never both.** The overflow menu chooses the
-  mode: *Choose files* / *Choose folders*, both available while nothing is selected and the
-  other dimmed once a row is ticked. The mode's rows carry a number and a checkbox; the other
-  kind stays visible without either (a folder in Files mode is the way into it, a file in
-  Folders mode is context). Folder checkboxes select the folder alone, never its contents.
-  Folders sort before files within every sort mode.
+- **A selection is one kind: files or folders, never both.** Both kinds are listed with a
+  checkbox and start selectable; the first tick locks the kind and the other kind's checkboxes
+  dim and stop taking taps (its rows stay visible, and a folder row still opens when tapped;
+  a disabled checkbox carries an invisible tap-consumer overlay so a tap on it cannot open
+  the folder). Folder checkboxes select the folder alone, never its contents. Numbers count
+  each kind from 1 in the shown order — folders first, then files — and the Select dialog
+  acts on the active kind: folders once a folder is ticked (or straight away when the folder
+  holds no files), files otherwise. Folders sort before files within every sort mode.
 - **Numbering follows the visible list order, not the file system.** `order` in the view
   model is the authority; `RenamePlanner` numbers only selected rows, in that order, so
   unselecting an entry renumbers without gaps.
@@ -96,12 +98,12 @@ emulator (or any JVM-heavy app) and rebuild. Do not raise `org.gradle.jvmargs` b
   programmatically instead. A press in the last 40dp (the reorder handle) must not start a
   selection drag, and the tap that ends a drag is suppressed for 180ms so it cannot toggle
   the anchor twice.
-- **The Select dialog only adds.** *All files* (or *All folders*), *Deselect all*, *Odd* and
-  *Even* sit in a slim 2×2 grid; *Odd* and *Even* replace the selection with every other
-  numbered entry, while a positions range adds to it and never removes anything, matching
-  Lemon MTL. The positions count the mode's entries in the order shown, from the number
-  beside each checkbox, and the field's placeholder is the live `1-<total>`. Each action
-  closes the dialog; the range stays reachable while either mode is active.
+- **The Select dialog acts on the active kind.** *All files* (or *All folders*), *Deselect
+  all*, *Odd* and *Even* sit in a slim 2×2 grid; *Odd* and *Even* replace the selection with
+  every other numbered row of the active kind, while a positions range adds to it and never
+  removes anything, matching Lemon MTL. The positions count the active kind's rows in the
+  order shown, from the number beside each checkbox, and the field's placeholder is the live
+  `1-<total>`. Each action closes the dialog.
 - **A row with a problem is never renamed.** `PlanRow.active` is the only thing the rename
   button counts, and it requires selected, no problem, not unchanged. The reason is shown by
   a 3dp red edge on the row alone — the text keeps its normal colours — and the footer counts
